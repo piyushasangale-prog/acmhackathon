@@ -21,7 +21,7 @@ import { SymptomTrackerPage } from './pages/patient/SymptomTrackerPage';
 export default function App() {
   return (
     <AppProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Routes>
           {/* Public Screens */}
           <Route path="/" element={<HomePage />} />
