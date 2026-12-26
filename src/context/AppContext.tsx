@@ -178,7 +178,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setSession(null);
     setState(EMPTY_APP_STATE);
-    pushToast('Signed out of SwasthyaLink', 'info');
+    pushToast('Signed out of CareRecords', 'info');
   }, [pushToast]);
 
   const updatePatientProfile = useCallback(

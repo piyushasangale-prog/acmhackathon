@@ -37,7 +37,7 @@ export function HomePage() {
               One patient. One connected medical history.
             </h1>
             <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose">
-              SwasthyaLink keeps prescriptions, lab reports, allergies, and clinic visits in one
+              CareRecords keeps prescriptions, lab reports, allergies, and clinic visits in one
               place for patients and doctors across India.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">

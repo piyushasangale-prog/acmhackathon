@@ -26,7 +26,7 @@ function RequireAuth({ role, children }: { role: UserRole; children: React.React
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-light-surface text-light-on-surface-variant font-body text-body-md">
-        Loading SwasthyaLink...
+        Loading CareRecords...
       </div>
     );
   }

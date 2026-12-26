@@ -32,7 +32,7 @@ export function AccessRequestsPage() {
       return;
     }
     if (!isValidPatientId(trimmed)) {
-      setErrorMsg('Invalid format. Use SwasthyaLink Patient ID format SL-IN-XXXXX.');
+      setErrorMsg('Invalid format. Use CareRecords Patient ID format SL-IN-XXXXX.');
       return;
     }
 

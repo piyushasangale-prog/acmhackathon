@@ -647,7 +647,7 @@ async function handleRequest(req, res) {
           'None reported',
           'General wellness',
           'No chronic conditions recorded',
-          'Registered via SwasthyaLink signup',
+          'Registered via CareRecords signup',
           'None reported',
           'None reported',
           'None recorded yet.',
@@ -681,7 +681,7 @@ async function handleRequest(req, res) {
         const doctorId = uid('doc');
         const doctorName = fullName.startsWith('Dr.') ? fullName : `Dr. ${fullName}`;
         const speciality = String(body.speciality || 'General Physician').trim() || 'General Physician';
-        const clinic = String(body.clinic || 'SwasthyaLink Partner Clinic').trim() || 'SwasthyaLink Partner Clinic';
+        const clinic = String(body.clinic || 'CareRecords Partner Clinic').trim() || 'CareRecords Partner Clinic';
         const regId = `MMC-2026-${Math.floor(10000 + Math.random() * 89999)}`;
 
         db.prepare(
@@ -1680,5 +1680,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`SwasthyaLink API server listening at http://${HOST}:${PORT}`);
+  console.log(`CareRecords API server listening at http://${HOST}:${PORT}`);
 });

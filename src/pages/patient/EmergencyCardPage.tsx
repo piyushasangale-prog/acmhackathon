@@ -28,7 +28,7 @@ export function EmergencyCardPage() {
 
   const handleCopySummary = async () => {
     const text = [
-      `SwasthyaLink Emergency Medical Card`,
+      `CareRecords Emergency Medical Card`,
       `ID: ${patient.id}`,
       `Name: ${patient.fullName} (${patient.age} yrs, ${patient.gender})`,
       `Blood Group: ${patient.bloodGroup}`,
@@ -79,7 +79,7 @@ export function EmergencyCardPage() {
             <div className="flex items-center gap-2.5">
               <Icon name="medical_information" size={22} />
               <span className="font-headline text-title-lg">
-                SwasthyaLink Emergency Medical Card
+                CareRecords Emergency Medical Card
               </span>
             </div>
             <span className="font-mono text-mono-sm bg-light-surface-container-lowest text-light-on-surface px-2.5 py-1 rounded">

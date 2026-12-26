@@ -578,7 +578,7 @@ export function ensureUserAccounts(db, { credentialsPath = DEFAULT_CREDENTIALS_P
   if (writeFile && createdTemp.length > 0) {
     fs.mkdirSync(path.dirname(credentialsPath), { recursive: true });
     const header = [
-      '# SwasthyaLink Temporary Account Credentials (LOCAL ONLY - DO NOT COMMIT)',
+      '# CareRecords Temporary Account Credentials (LOCAL ONLY - DO NOT COMMIT)',
       `# Generated: ${now}`,
       '# Only password hashes are stored in the SQLite database.',
       '# Existing working accounts (Priya Patil, Dr. Amit Kulkarni) kept their existing passwords.',

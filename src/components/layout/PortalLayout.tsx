@@ -72,7 +72,7 @@ export function PortalLayout({ portal, children }: PortalLayoutProps) {
             <Icon name="medical_information" size={24} className="text-light-primary" />
             <div className="text-left min-w-0">
               <p className="font-headline text-title-md text-light-on-surface leading-tight">
-                SwasthyaLink
+                CareRecords
               </p>
               <p className="font-body text-body-sm text-light-on-surface-variant leading-tight">
                 {portal === 'patient' ? 'Patient Portal' : 'Doctor Portal'}
@@ -172,7 +172,7 @@ export function PortalLayout({ portal, children }: PortalLayoutProps) {
           <Link to="/" className="flex items-center gap-2 min-w-0">
             <Icon name="medical_information" size={22} className="text-light-primary" />
             <span className="font-headline text-title-md text-light-on-surface truncate">
-              SwasthyaLink
+              CareRecords
             </span>
           </Link>
         </div>

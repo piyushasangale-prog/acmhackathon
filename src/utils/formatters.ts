@@ -59,7 +59,7 @@ export function getTodayISO(): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Validates SwasthyaLink Patient ID format (e.g. SL-IN-48219) */
+/** Validates CareRecords Patient ID format (e.g. SL-IN-48219) */
 export function isValidPatientId(id: string): boolean {
   return /^SL-IN-\d{5}$/i.test(id.trim());
 }
@@ -75,7 +75,7 @@ export function isValidPhone(phone: string): boolean {
   return digits.length >= 10 && digits.length <= 13;
 }
 
-/** Generates a random SwasthyaLink ID */
+/** Generates a random CareRecords ID */
 export function generatePatientId(existingIds: string[]): string {
   let candidate = '';
   do {

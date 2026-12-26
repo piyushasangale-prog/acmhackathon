@@ -140,7 +140,7 @@ export function MyDoctorsPage() {
               My Doctors
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant mt-0.5">
-              Doctors connected to your SwasthyaLink record and their current access status.
+              Doctors connected to your CareRecords record and their current access status.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
