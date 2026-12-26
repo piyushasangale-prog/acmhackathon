@@ -23,3 +23,11 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Local database & temporary credentials
+server/data/*.db
+server/data/*.db-wal
+server/data/*.db-shm
+server/data/*.backup.*
+server/.temp-credentials.local.txt
+*.credentials.local.txt

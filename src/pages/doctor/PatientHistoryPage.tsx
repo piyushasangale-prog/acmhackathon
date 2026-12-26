@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PortalLayout } from '../../components/layout/PortalLayout';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
@@ -8,69 +8,106 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { useApp } from '../../context/AppContext';
+import { ApiError, apiService, type PatientRecordResponse } from '../../services/api';
 import type { ConsultationRecord } from '../../types';
-import { formatDate, formatTreatmentCategory } from '../../utils/formatters';
+import { formatDate, formatTreatmentCategory, getTodayISO } from '../../utils/formatters';
 
 export function PatientHistoryPage() {
   const { patientId } = useParams<{ patientId: string }>();
-  const { state, session, logAccessHistory, sendAccessRequest } = useApp();
+  const navigate = useNavigate();
+  const { state, session, logAccessHistory, sendAccessRequest, createFollowUp } = useApp();
 
   const doctor =
     state.doctors.find((d) => d.id === session?.userId) || state.doctors[0];
 
-  const patient = state.patients.find((p) => p.id === patientId);
+  const [record, setRecord] = useState<PatientRecordResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const [selectedConsult, setSelectedConsult] = useState<ConsultationRecord | null>(null);
   const [requesting, setRequesting] = useState(false);
 
-  const hasAccess = Boolean(
-    patient &&
-      state.accessGrants.some(
-        (g) => g.patientId === patient.id && g.doctorId === doctor.id && g.status === 'allowed'
-      )
-  );
+  // Follow-up modal state
+  const [fuOpen, setFuOpen] = useState(false);
+  const [fuDate, setFuDate] = useState(getTodayISO());
+  const [fuNotes, setFuNotes] = useState('');
+  const [fuError, setFuError] = useState('');
+  const [fuSaving, setFuSaving] = useState(false);
 
-  const hasPendingReq = Boolean(
-    patient &&
-      state.accessRequests.some(
-        (r) => r.patientId === patient.id && r.doctorId === doctor.id && r.status === 'pending'
-      )
-  );
-
-  // Append an audit entry to Access History whenever an authorised doctor opens the record
   useEffect(() => {
-    if (patient && hasAccess) {
-      logAccessHistory(patient.id, doctor.id, 'Patient History & Active Summary');
-    }
-  }, [patient?.id, doctor.id, hasAccess]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!patientId) return;
+    let active = true;
+    setLoading(true);
+    setForbidden(false);
+    setLoadError('');
 
-  if (!patient) {
+    apiService
+      .getPatientRecord(patientId)
+      .then((res) => {
+        if (!active) return;
+        setRecord(res);
+        if (res.accessLevel === 'full') {
+          logAccessHistory(res.patient.id, doctor.id, 'Patient History & Active Summary');
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setRecord(null);
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          setForbidden(true);
+        } else {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load patient record.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [patientId, doctor.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (loading) {
+    return (
+      <PortalLayout portal="doctor">
+        <div className="max-w-3xl font-body text-body-md text-light-on-surface-variant">
+          Loading patient record...
+        </div>
+      </PortalLayout>
+    );
+  }
+
+  if (forbidden || !record) {
     return (
       <PortalLayout portal="doctor">
         <div className="max-w-3xl">
           <EmptyState
-            title="Patient record not found"
-            description="No patient exists with that SwasthyaLink ID."
+            title="Access denied"
+            description={
+              loadError ||
+              'You are not authorized to view this patient record. Only assigned or booked patients are accessible.'
+            }
             actionLabel="Back to My Patients"
-            onAction={() => window.history.back()}
+            onAction={() => navigate('/doctor/patients')}
           />
         </div>
       </PortalLayout>
     );
   }
 
-  const currentTreatments = state.treatments.filter(
-    (t) => t.patientId === patient.id && t.status === 'current'
+  const patient = record.patient;
+  const hasFullAccess = record.accessLevel === 'full';
+
+  const hasPendingReq = state.accessRequests.some(
+    (r) => r.patientId === patient.id && r.doctorId === doctor.id && r.status === 'pending'
   );
-  const pastTreatments = state.treatments.filter(
-    (t) => t.patientId === patient.id && t.status === 'past'
-  );
-  const patientSymptoms = state.symptoms
-    .filter((s) => s.patientId === patient.id)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const sharedConsults = state.consultations
-    .filter((c) => c.patientId === patient.id)
-    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const currentTreatments = record.treatments.filter((t) => t.status === 'current');
+  const pastTreatments = record.treatments.filter((t) => t.status === 'past');
+  const patientSymptoms = [...record.symptoms].sort((a, b) => b.date.localeCompare(a.date));
+  const sharedConsults = [...record.consultations].sort((a, b) => b.date.localeCompare(a.date));
 
   const handleRequestAccess = async () => {
     setRequesting(true);
@@ -78,6 +115,33 @@ export function PatientHistoryPage() {
       await sendAccessRequest(doctor.id, patient.id);
     } finally {
       setRequesting(false);
+    }
+  };
+
+  const handleFollowUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFuError('');
+    if (!fuDate || fuDate < getTodayISO()) {
+      setFuError('Follow-up date cannot be in the past.');
+      return;
+    }
+    if (!fuNotes.trim()) {
+      setFuError('Please enter follow-up notes.');
+      return;
+    }
+    setFuSaving(true);
+    try {
+      await createFollowUp({
+        patientId: patient.id,
+        followUpDate: fuDate,
+        notes: fuNotes.trim(),
+      });
+      setFuOpen(false);
+      setFuNotes('');
+    } catch (err) {
+      setFuError(err instanceof Error ? err.message : 'Unable to save follow-up.');
+    } finally {
+      setFuSaving(false);
     }
   };
 
@@ -103,15 +167,29 @@ export function PatientHistoryPage() {
               <span className="font-mono text-mono-sm">{patient.id}</span>
             </p>
           </div>
-          {hasAccess && (
-            <Link
-              to={`/doctor/patients/${patient.id}/consultations/new`}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-state-change font-label text-label-lg"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFuDate(getTodayISO());
+                setFuNotes('');
+                setFuError('');
+                setFuOpen(true);
+              }}
             >
-              <Icon name="add" size={18} />
-              <span>Add Consultation</span>
-            </Link>
-          )}
+              <Icon name="event" size={18} />
+              <span>Add Follow-up</span>
+            </Button>
+            {hasFullAccess && (
+              <Link
+                to={`/doctor/patients/${patient.id}/consultations/new`}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-state-change font-label text-label-lg"
+              >
+                <Icon name="add" size={18} />
+                <span>Add Consultation</span>
+              </Link>
+            )}
+          </div>
         </header>
 
         {/* Red Allergy Warning */}
@@ -128,15 +206,35 @@ export function PatientHistoryPage() {
           </Alert>
         )}
 
-        {!hasAccess ? (
+        {/* Registered Treatment History (visible to assigned or booked doctor) */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+          <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-2">
+            <h2 className="font-title text-title-md text-light-on-surface">
+              Current treatment
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              {patient.currentTreatment || 'No current treatment recorded.'}
+            </p>
+          </article>
+          <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-2">
+            <h2 className="font-title text-title-md text-light-on-surface">
+              Past treatment history
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              {patient.pastTreatmentHistory || 'No past treatment history recorded.'}
+            </p>
+          </article>
+        </section>
+
+        {!hasFullAccess ? (
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded p-6 flex flex-col items-start gap-3">
             <h2 className="font-title text-title-md text-light-on-surface">
-              Access Required
+              Full Record Access Required
             </h2>
             <p className="font-body text-body-md text-light-on-surface-variant max-w-prose">
-              {patient.fullName} has not yet granted you permission to view their full medical
-              records timeline. Send an access request using Patient ID{' '}
-              <span className="font-mono text-mono-sm text-light-on-surface">{patient.id}</span>.
+              Your appointment with {patient.fullName} provides basic patient details and
+              treatment history only. Full medical records, consultations, symptoms, and
+              prescriptions require an approved access grant from the patient.
             </p>
             {hasPendingReq ? (
               <Badge variant="neutral">Request Pending Patient Approval</Badge>
@@ -317,6 +415,63 @@ export function PatientHistoryPage() {
           </>
         )}
       </div>
+
+      {/* Add Follow-up Modal */}
+      <Modal
+        open={fuOpen}
+        onClose={() => setFuOpen(false)}
+        title={`Add Follow-up for ${patient.fullName}`}
+        subtitle="Schedule a follow-up date and notes for this patient."
+        maxWidth="md"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              onClick={() => setFuOpen(false)}
+              disabled={fuSaving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="history-followup-form" loading={fuSaving}>
+              Save Follow-up
+            </Button>
+          </>
+        }
+      >
+        <form id="history-followup-form" onSubmit={handleFollowUpSubmit} className="flex flex-col gap-4" noValidate>
+          {fuError && (
+            <Alert variant="allergy" compact>
+              <span className="font-body text-body-sm">{fuError}</span>
+            </Alert>
+          )}
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">Follow-up Date</span>
+            <input
+              type="date"
+              min={getTodayISO()}
+              value={fuDate}
+              onChange={(e) => {
+                setFuDate(e.target.value);
+                setFuError('');
+              }}
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">Notes</span>
+            <textarea
+              rows={3}
+              value={fuNotes}
+              onChange={(e) => {
+                setFuNotes(e.target.value);
+                setFuError('');
+              }}
+              placeholder="e.g. Review lab report and adjust medication."
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+        </form>
+      </Modal>
 
       {/* Consultation Details Modal */}
       <Modal

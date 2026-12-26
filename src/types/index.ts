@@ -12,6 +12,7 @@ export interface AuthSession {
   userId: string;
   name: string;
   email: string;
+  mustChangePassword?: boolean;
 }
 
 export interface TreatmentRecord {
@@ -108,6 +109,9 @@ export interface PatientProfile {
   nextFollowUpDoctor?: string;
   nextFollowUpSpeciality?: string;
   nextFollowUpReason?: string;
+  pastTreatmentHistory?: string;
+  currentTreatment?: string;
+  accessLevel?: 'full' | 'booked_only';
   joinedDate: string; // YYYY-MM-DD
   lastVisitDate: string; // YYYY-MM-DD
 }
@@ -167,6 +171,28 @@ export interface AppointmentItem {
   time: string;
   date: string; // YYYY-MM-DD
   allergyBadge?: string;
+  status?: 'Scheduled' | 'Completed' | 'Cancelled';
+  createdAt?: string;
+  patientAge?: number;
+  patientGender?: string;
+  patientBloodGroup?: string;
+  patientPhone?: string;
+  doctorName?: string;
+  doctorSpeciality?: string;
+  doctorClinic?: string;
+}
+
+export interface FollowUpRecord {
+  id: string;
+  doctorId: string;
+  patientId: string;
+  followUpDate: string; // YYYY-MM-DD
+  notes: string;
+  status: 'Upcoming' | 'Completed' | 'Cancelled';
+  createdAt: string;
+  doctorName?: string;
+  doctorSpeciality?: string;
+  patientName?: string;
 }
 
 export interface DemoUserCredential {
@@ -187,5 +213,6 @@ export interface AppState {
   accessRequests: AccessRequest[];
   accessHistory: AccessHistoryEntry[];
   appointments: AppointmentItem[];
+  followUps?: FollowUpRecord[];
   credentials: DemoUserCredential[];
 }

@@ -5,10 +5,11 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { useApp } from '../../context/AppContext';
-import { formatTreatmentCategory, isValidPhone } from '../../utils/formatters';
+import { formatTreatmentCategory, isValidEmail, isValidPhone } from '../../utils/formatters';
 
 interface ProfileFormState {
   fullName: string;
+  email: string;
   dateOfBirth: string;
   age: string;
   bloodGroup: string;
@@ -20,6 +21,10 @@ interface ProfileFormState {
   otherAllergiesText: string;
   precautions: string;
   importantNotes: string;
+  pastTreatmentHistory: string;
+  currentTreatment: string;
+  currentPassword: string;
+  newPassword: string;
 }
 
 export function PatientProfilePage() {
@@ -29,6 +34,7 @@ export function PatientProfilePage() {
 
   const buildSnapshot = (): ProfileFormState => ({
     fullName: patient.fullName,
+    email: patient.email,
     dateOfBirth: patient.dateOfBirth,
     age: String(patient.age),
     bloodGroup: patient.bloodGroup,
@@ -40,6 +46,10 @@ export function PatientProfilePage() {
     otherAllergiesText: patient.otherAllergiesText,
     precautions: patient.precautions,
     importantNotes: patient.importantNotes,
+    pastTreatmentHistory: patient.pastTreatmentHistory || '',
+    currentTreatment: patient.currentTreatment || '',
+    currentPassword: '',
+    newPassword: '',
   });
 
   const [isEditing, setIsEditing] = useState(false);
@@ -68,12 +78,21 @@ export function PatientProfilePage() {
   const handleSave = async () => {
     const nextErrors: Record<string, string> = {};
     if (form.fullName.trim().length < 2) nextErrors.fullName = 'Enter a valid full name.';
+    if (!isValidEmail(form.email)) nextErrors.email = 'Enter a valid email address.';
     const numericAge = Number(form.age);
     if (!Number.isFinite(numericAge) || numericAge < 0 || numericAge > 125) {
       nextErrors.age = 'Age must be between 0 and 125.';
     }
     if (!isValidPhone(form.phone)) {
       nextErrors.phone = 'Enter a valid 10-digit phone number.';
+    }
+    if (form.newPassword.length > 0) {
+      if (form.newPassword.length < 6) {
+        nextErrors.newPassword = 'New password must be at least 6 characters.';
+      }
+      if (!form.currentPassword) {
+        nextErrors.currentPassword = 'Enter your current password to set a new one.';
+      }
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -91,6 +110,7 @@ export function PatientProfilePage() {
     try {
       await updatePatientProfile(patient.id, {
         fullName: form.fullName.trim(),
+        email: form.email.trim(),
         dateOfBirth: form.dateOfBirth,
         age: numericAge,
         bloodGroup: form.bloodGroup,
@@ -105,10 +125,18 @@ export function PatientProfilePage() {
         allergies: parsedAllergies,
         precautions: form.precautions.trim(),
         importantNotes: form.importantNotes.trim(),
+        pastTreatmentHistory: form.pastTreatmentHistory.trim(),
+        currentTreatment: form.currentTreatment.trim(),
+        currentPassword: form.newPassword ? form.currentPassword : undefined,
+        newPassword: form.newPassword || undefined,
       });
       setIsEditing(false);
       setSaveSuccess(true);
       pushToast('Patient profile updated and saved', 'success');
+    } catch (err) {
+      setErrors({
+        form: err instanceof Error ? err.message : 'Unable to save profile.',
+      });
     } finally {
       setSaving(false);
     }
@@ -169,6 +197,13 @@ export function PatientProfilePage() {
           </Alert>
         )}
 
+        {/* Save Error Banner */}
+        {errors.form && (
+          <Alert variant="allergy" compact>
+            <span className="font-body text-body-sm">{errors.form}</span>
+          </Alert>
+        )}
+
         {/* Personal Details */}
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 sm:p-6 flex flex-col gap-4">
           <h2 className="font-title text-title-lg text-light-on-surface">Personal Details</h2>
@@ -187,6 +222,24 @@ export function PatientProfilePage() {
               {errors.fullName && (
                 <span className="font-body text-body-sm text-light-error">
                   {errors.fullName}
+                </span>
+              )}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">Email address</span>
+              <input
+                type="email"
+                value={isEditing ? form.email : patient.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                disabled={!isEditing}
+                className={`w-full rounded border px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${fieldBg} ${
+                  errors.email ? 'border-light-error' : 'border-light-outline-variant'
+                }`}
+              />
+              {errors.email && (
+                <span className="font-body text-body-sm text-light-error">
+                  {errors.email}
                 </span>
               )}
             </label>
@@ -389,7 +442,84 @@ export function PatientProfilePage() {
                 className={`w-full rounded border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${fieldBg}`}
               />
             </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Past treatment history
+              </span>
+              <textarea
+                rows={2}
+                value={
+                  isEditing
+                    ? form.pastTreatmentHistory
+                    : patient.pastTreatmentHistory || ''
+                }
+                placeholder="No past treatment history recorded"
+                onChange={(e) =>
+                  setForm({ ...form, pastTreatmentHistory: e.target.value })
+                }
+                disabled={!isEditing}
+                className={`w-full rounded border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${fieldBg}`}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Current treatment
+              </span>
+              <textarea
+                rows={2}
+                value={
+                  isEditing ? form.currentTreatment : patient.currentTreatment || ''
+                }
+                placeholder="No current treatment recorded"
+                onChange={(e) => setForm({ ...form, currentTreatment: e.target.value })}
+                disabled={!isEditing}
+                className={`w-full rounded border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${fieldBg}`}
+              />
+            </label>
           </div>
+          {isEditing && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-light-outline-variant">
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-md text-light-on-surface">
+                  Current password (only to change password)
+                </span>
+                <input
+                  type="password"
+                  value={form.currentPassword}
+                  onChange={(e) => setForm({ ...form, currentPassword: e.target.value })}
+                  autoComplete="current-password"
+                  className={`w-full rounded border px-3 py-2 font-body text-body-md text-light-on-surface bg-light-surface-container-lowest focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                    errors.currentPassword ? 'border-light-error' : 'border-light-outline-variant'
+                  }`}
+                />
+                {errors.currentPassword && (
+                  <span className="font-body text-body-sm text-light-error">
+                    {errors.currentPassword}
+                  </span>
+                )}
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-md text-light-on-surface">
+                  New password (optional)
+                </span>
+                <input
+                  type="password"
+                  value={form.newPassword}
+                  onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
+                  autoComplete="new-password"
+                  placeholder="At least 6 characters"
+                  className={`w-full rounded border px-3 py-2 font-body text-body-md text-light-on-surface bg-light-surface-container-lowest focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                    errors.newPassword ? 'border-light-error' : 'border-light-outline-variant'
+                  }`}
+                />
+                {errors.newPassword && (
+                  <span className="font-body text-body-sm text-light-error">
+                    {errors.newPassword}
+                  </span>
+                )}
+              </label>
+            </div>
+          )}
         </section>
 
         {/* Current & Past Treatments */}

@@ -2,15 +2,22 @@ import { Link } from 'react-router-dom';
 import { PublicLayout } from '../components/layout/PublicLayout';
 import { Alert } from '../components/ui/Alert';
 import { Icon } from '../components/ui/Icon';
-import { useApp } from '../context/AppContext';
 import { formatDate } from '../utils/formatters';
 
+const SAMPLE_PREVIEW = {
+  id: 'SL-IN-48219',
+  fullName: 'Priya Patil',
+  age: 34,
+  gender: 'Female',
+  bloodGroup: 'B+',
+  allergies: ['Penicillin'],
+  primaryCondition: 'Type 2 diabetes',
+  lastVisitDoctor: 'Dr. Amit Kulkarni',
+  lastVisitDate: '2026-12-12',
+};
+
 export function HomePage() {
-  const { state } = useApp();
-  const samplePatient = state.patients[0];
-  const latestConsult = state.consultations
-    .filter((c) => c.patientId === samplePatient.id)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const samplePatient = SAMPLE_PREVIEW;
 
   const scrollToHowItWorks = () => {
     const el = document.getElementById('how-it-works');
@@ -98,9 +105,7 @@ export function HomePage() {
                     Last visit
                   </span>
                   <span className="font-body text-body-md text-light-on-surface text-right">
-                    {latestConsult
-                      ? `${latestConsult.doctorName} • ${formatDate(latestConsult.date)}`
-                      : `Dr. Amit Kulkarni • ${formatDate(samplePatient.lastVisitDate)}`}
+                    {`${samplePatient.lastVisitDoctor} • ${formatDate(samplePatient.lastVisitDate)}`}
                   </span>
                 </div>
               </div>

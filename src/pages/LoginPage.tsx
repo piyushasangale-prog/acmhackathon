@@ -25,6 +25,8 @@ export function LoginPage() {
   const [bloodGroup, setBloodGroup] = useState('B+');
   const [speciality, setSpeciality] = useState('General Physician');
   const [clinic, setClinic] = useState('');
+  const [pastTreatmentHistory, setPastTreatmentHistory] = useState('');
+  const [currentTreatment, setCurrentTreatment] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -110,6 +112,8 @@ export function LoginPage() {
           bloodGroup,
           speciality,
           clinic,
+          pastTreatmentHistory: role === 'patient' ? pastTreatmentHistory : undefined,
+          currentTreatment: role === 'patient' ? currentTreatment : undefined,
         });
         navigate(auth.role === 'patient' ? '/patient/dashboard' : '/doctor/dashboard');
       }
@@ -272,6 +276,36 @@ export function LoginPage() {
                     </label>
                   )}
                 </div>
+
+                {role === 'patient' && (
+                  <>
+                    <label className="flex flex-col gap-1.5 text-left">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Past treatment history
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={pastTreatmentHistory}
+                        onChange={(e) => setPastTreatmentHistory(e.target.value)}
+                        placeholder="Optional: previous surgeries, therapies, or completed medications"
+                        className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5 text-left">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Current treatment
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={currentTreatment}
+                        onChange={(e) => setCurrentTreatment(e.target.value)}
+                        placeholder="Optional: ongoing medications, therapies, or care plans"
+                        className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                    </label>
+                  </>
+                )}
 
                 {role === 'doctor' && (
                   <label className="flex flex-col gap-1.5 text-left">
