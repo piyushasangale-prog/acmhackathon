@@ -194,6 +194,20 @@ export const apiService = {
     return data.treatment;
   },
 
+  async updateTreatment(
+    treatmentId: string,
+    treatment: Omit<TreatmentRecord, 'id' | 'patientId'>
+  ): Promise<TreatmentRecord> {
+    const data = await request<{ treatment: TreatmentRecord }>(
+      `/api/treatments/${encodeURIComponent(treatmentId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(treatment),
+      }
+    );
+    return data.treatment;
+  },
+
   async addSymptom(
     patientId: string,
     symptom: Omit<SymptomLog, 'id'>

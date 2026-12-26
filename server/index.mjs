@@ -58,6 +58,85 @@ function isValidEmail(email) {
   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
+const TREATMENT_CATEGORIES = new Set([
+  'medication',
+  'chemotherapy',
+  'radiotherapy',
+  'physiotherapy',
+  'other',
+]);
+
+function formatDisplayDate(isoDate) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const [y, m, d] = isoDate.split('-');
+  const month = months[Number(m) - 1];
+  return month ? `${d.padStart(2, '0')} ${month} ${y}` : isoDate;
+}
+
+function formatTreatmentPeriod(status, startDate, endDate) {
+  if (status === 'current') {
+    return `Ongoing since ${formatDisplayDate(startDate)}`;
+  }
+  if (endDate) {
+    return `${formatDisplayDate(startDate)} – ${formatDisplayDate(endDate)}`;
+  }
+  return `Started ${formatDisplayDate(startDate)} • Completed`;
+}
+
+function validateTreatmentInput(body) {
+  const title = String(body.title ?? '').trim();
+  const category = String(body.category ?? '').trim().toLowerCase();
+  const rawStatus = String(body.status ?? '').trim().toLowerCase();
+  const notes = body.notes !== undefined && body.notes !== null ? String(body.notes).trim() : '';
+  const startDate = String(body.startDate ?? '').trim();
+  const endDate = body.endDate !== undefined && body.endDate !== null ? String(body.endDate).trim() : '';
+
+  if (!title) {
+    return { error: 'Treatment name is required.' };
+  }
+  if (!TREATMENT_CATEGORIES.has(category)) {
+    return { error: 'Please select a valid treatment category.' };
+  }
+
+  let status = null;
+  if (rawStatus === 'current' || rawStatus === 'ongoing') {
+    status = 'current';
+  } else if (rawStatus === 'past' || rawStatus === 'completed') {
+    status = 'past';
+  }
+  if (!status) {
+    return { error: 'Status must be Ongoing or Completed.' };
+  }
+
+  if (!isValidISODate(startDate)) {
+    return { error: 'A valid start date is required.' };
+  }
+  if (status === 'current' && endDate) {
+    return { error: 'Ongoing treatments cannot have an end date.' };
+  }
+  if (endDate) {
+    if (!isValidISODate(endDate)) {
+      return { error: 'Please enter a valid end date.' };
+    }
+    if (endDate < startDate) {
+      return { error: 'End date cannot be before start date.' };
+    }
+  }
+
+  const normalizedEndDate = status === 'current' ? null : endDate || null;
+  return {
+    value: {
+      title,
+      category,
+      status,
+      notes: notes || null,
+      startDate,
+      endDate: normalizedEndDate,
+      period: formatTreatmentPeriod(status, startDate, normalizedEndDate),
+    },
+  };
+}
+
 function isValidISODate(d) {
   if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
   const dt = new Date(`${d}T00:00:00Z`);
@@ -949,30 +1028,83 @@ async function handleRequest(req, res) {
       return sendJson(res, 201, { consultation: mapConsultation(row) });
     }
 
-    // Patient: add treatment
+    // Patient or granted doctor: get treatments (read-only for doctors)
     const patTxMatch = pathname.match(/^\/api\/patients\/([^/]+)\/treatments$/);
+    if (method === 'GET' && patTxMatch) {
+      const patientId = decodeURIComponent(patTxMatch[1]);
+      if (session.role === 'patient') {
+        if (patientId !== session.userId) {
+          return sendJson(res, 403, { error: 'Forbidden: you can only view your own treatments.' });
+        }
+      } else {
+        if (!doctorHasAllowedGrant(session.userId, patientId)) {
+          return sendJson(res, 403, {
+            error: 'Forbidden: patient must grant full record access to view treatments.',
+          });
+        }
+      }
+      const rows = db
+        .prepare('SELECT * FROM treatments WHERE patient_id = ?')
+        .all(patientId)
+        .map(mapTreatment);
+      return sendJson(res, 200, { treatments: rows });
+    }
+
+    // Patient: add treatment
     if (method === 'POST' && patTxMatch) {
       const patientId = decodeURIComponent(patTxMatch[1]);
       if (session.role !== 'patient' || patientId !== session.userId) {
-        return sendJson(res, 403, { error: 'Forbidden.' });
+        return sendJson(res, 403, { error: 'Forbidden: you can only add treatments to your own profile.' });
       }
       const body = await readJsonBody(req);
+      if (body.patientId !== undefined && String(body.patientId) !== session.userId) {
+        return sendJson(res, 403, { error: 'Forbidden: cannot add treatments for another patient.' });
+      }
+      const validated = validateTreatmentInput(body);
+      if (validated.error) {
+        return sendJson(res, 400, { error: validated.error });
+      }
+      const { title, category, status, notes, startDate, endDate, period } = validated.value;
+      const provider = String(body.provider || '').trim() || 'Patient Added';
       const id = uid('tx');
       db.prepare(
-        `INSERT INTO treatments (id, patient_id, title, provider, period, category, status, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        id,
-        patientId,
-        String(body.title || '').trim(),
-        String(body.provider || '').trim(),
-        String(body.period || '').trim(),
-        String(body.category || 'medication'),
-        body.status === 'past' ? 'past' : 'current',
-        body.notes ?? null
-      );
+        `INSERT INTO treatments (id, patient_id, title, provider, period, category, status, notes, start_date, end_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, patientId, title, provider, period, category, status, notes, startDate, endDate);
       const row = db.prepare('SELECT * FROM treatments WHERE id = ?').get(id);
       return sendJson(res, 201, { treatment: mapTreatment(row) });
+    }
+
+    // Patient: edit own treatment (including status change)
+    const txPutMatch = pathname.match(/^\/api\/treatments\/([^/]+)$/);
+    if (method === 'PUT' && txPutMatch) {
+      if (session.role !== 'patient') {
+        return sendJson(res, 403, { error: 'Forbidden: doctors can only view treatments.' });
+      }
+      const txId = decodeURIComponent(txPutMatch[1]);
+      const existing = db.prepare('SELECT * FROM treatments WHERE id = ?').get(txId);
+      if (!existing) {
+        return sendJson(res, 404, { error: 'Treatment not found.' });
+      }
+      if (existing.patient_id !== session.userId) {
+        return sendJson(res, 403, { error: 'Forbidden: you can only edit your own treatments.' });
+      }
+      const body = await readJsonBody(req);
+      if (body.patientId !== undefined && String(body.patientId) !== session.userId) {
+        return sendJson(res, 403, { error: 'Forbidden: cannot reassign treatment to another patient.' });
+      }
+      const validated = validateTreatmentInput(body);
+      if (validated.error) {
+        return sendJson(res, 400, { error: validated.error });
+      }
+      const { title, category, status, notes, startDate, endDate, period } = validated.value;
+      db.prepare(
+        `UPDATE treatments
+         SET title = ?, category = ?, status = ?, notes = ?, start_date = ?, end_date = ?, period = ?
+         WHERE id = ? AND patient_id = ?`
+      ).run(title, category, status, notes, startDate, endDate, period, txId, session.userId);
+      const row = db.prepare('SELECT * FROM treatments WHERE id = ?').get(txId);
+      return sendJson(res, 200, { treatment: mapTreatment(row) });
     }
 
     // Patient: add symptom

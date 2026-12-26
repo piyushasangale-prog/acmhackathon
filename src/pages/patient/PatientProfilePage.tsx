@@ -4,8 +4,34 @@ import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
+import { Modal } from '../../components/ui/Modal';
 import { useApp } from '../../context/AppContext';
-import { formatTreatmentCategory, isValidEmail, isValidPhone } from '../../utils/formatters';
+import type { TreatmentCategory, TreatmentRecord } from '../../types';
+import {
+  formatDate,
+  formatTreatmentCategory,
+  getTodayISO,
+  isValidEmail,
+  isValidPhone,
+} from '../../utils/formatters';
+
+interface TreatmentFormState {
+  title: string;
+  category: TreatmentCategory;
+  notes: string;
+  startDate: string;
+  endDate: string;
+  status: 'current' | 'past';
+}
+
+const EMPTY_TREATMENT_FORM = (): TreatmentFormState => ({
+  title: '',
+  category: 'medication',
+  notes: '',
+  startDate: getTodayISO(),
+  endDate: '',
+  status: 'current',
+});
 
 interface ProfileFormState {
   fullName: string;
@@ -28,7 +54,8 @@ interface ProfileFormState {
 }
 
 export function PatientProfilePage() {
-  const { state, session, updatePatientProfile, pushToast } = useApp();
+  const { state, session, updatePatientProfile, addTreatment, updateTreatment, pushToast } =
+    useApp();
   const patient =
     state.patients.find((p) => p.id === session?.userId) || state.patients[0];
 
@@ -57,6 +84,82 @@ export function PatientProfilePage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Add / Edit Treatment Modal state
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TreatmentRecord | null>(null);
+  const [txForm, setTxForm] = useState<TreatmentFormState>(() => EMPTY_TREATMENT_FORM());
+  const [txErrors, setTxErrors] = useState<Record<string, string>>({});
+  const [txSaving, setTxSaving] = useState(false);
+
+  const openAddTreatment = () => {
+    setEditingTx(null);
+    setTxForm(EMPTY_TREATMENT_FORM());
+    setTxErrors({});
+    setTxModalOpen(true);
+  };
+
+  const openEditTreatment = (tx: TreatmentRecord) => {
+    setEditingTx(tx);
+    setTxForm({
+      title: tx.title,
+      category: tx.category,
+      notes: tx.notes || '',
+      startDate: tx.startDate || '',
+      endDate: tx.status === 'current' ? '' : tx.endDate || '',
+      status: tx.status,
+    });
+    setTxErrors({});
+    setTxModalOpen(true);
+  };
+
+  const handleSaveTreatment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    if (!txForm.title.trim()) nextErrors.title = 'Treatment name is required.';
+    if (!txForm.category) nextErrors.category = 'Category is required.';
+    if (!txForm.startDate) nextErrors.startDate = 'Start date is required.';
+    if (txForm.status !== 'current' && txForm.status !== 'past') {
+      nextErrors.status = 'Status is required.';
+    }
+    if (txForm.status === 'current' && txForm.endDate) {
+      nextErrors.endDate = 'Ongoing treatments cannot have an end date.';
+    } else if (txForm.endDate && txForm.startDate && txForm.endDate < txForm.startDate) {
+      nextErrors.endDate = 'End date cannot be before start date.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setTxErrors(nextErrors);
+      return;
+    }
+
+    setTxErrors({});
+    setTxSaving(true);
+    try {
+      const payload = {
+        title: txForm.title.trim(),
+        provider: editingTx?.provider || 'Patient Added',
+        period: '',
+        category: txForm.category,
+        status: txForm.status,
+        notes: txForm.notes.trim() || undefined,
+        startDate: txForm.startDate,
+        endDate: txForm.status === 'current' ? undefined : txForm.endDate || undefined,
+      };
+      if (editingTx) {
+        await updateTreatment(editingTx.id, payload);
+      } else {
+        await addTreatment({ ...payload, patientId: patient.id });
+      }
+      setTxModalOpen(false);
+    } catch (err) {
+      setTxErrors({
+        form: err instanceof Error ? err.message : 'Unable to save treatment.',
+      });
+    } finally {
+      setTxSaving(false);
+    }
+  };
 
   const patientTreatments = state.treatments.filter((t) => t.patientId === patient.id);
   const currentTreatments = patientTreatments.filter((t) => t.status === 'current');
@@ -523,70 +626,273 @@ export function PatientProfilePage() {
         </section>
 
         {/* Current & Past Treatments */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-          <section className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 sm:p-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2.5">
-              <h2 className="font-title text-title-lg text-light-on-surface">
-                Current Treatments
-              </h2>
-              <Badge variant="status">Ongoing</Badge>
-            </div>
-            {currentTreatments.length > 0 ? (
-              currentTreatments.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="p-3.5 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-label text-label-md text-light-on-surface">{tx.title}</p>
-                    <span className="font-label text-label-sm text-light-primary shrink-0">
-                      {formatTreatmentCategory(tx.category)}
-                    </span>
-                  </div>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    {tx.period}
-                  </p>
-                </div>
-              ))
-            ) : (
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                No ongoing treatments listed.
-              </p>
-            )}
-          </section>
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              Treatments
+            </h2>
+            <Button variant="secondary" size="sm" onClick={openAddTreatment}>
+              <Icon name="add" size={18} />
+              <span>Add Treatment</span>
+            </Button>
+          </div>
 
-          <section className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 sm:p-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2.5">
-              <h2 className="font-title text-title-lg text-light-on-surface">
-                Past Treatments
-              </h2>
-              <Badge variant="neutral">Completed</Badge>
-            </div>
-            {pastTreatments.length > 0 ? (
-              pastTreatments.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="p-3.5 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-label text-label-md text-light-on-surface">{tx.title}</p>
-                    <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
-                      {formatTreatmentCategory(tx.category)}
-                    </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+            <section className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 sm:p-6 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2.5">
+                <h3 className="font-title text-title-lg text-light-on-surface">
+                  Current Treatments
+                </h3>
+                <Badge variant="status">Ongoing</Badge>
+              </div>
+              {currentTreatments.length > 0 ? (
+                currentTreatments.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="p-3.5 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-label text-label-md text-light-on-surface">{tx.title}</p>
+                      <span className="font-label text-label-sm text-light-primary shrink-0">
+                        {formatTreatmentCategory(tx.category)}
+                      </span>
+                    </div>
+                    <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                      {tx.startDate ? `Started ${formatDate(tx.startDate)} • Ongoing` : tx.period}
+                    </p>
+                    {tx.notes && (
+                      <p className="font-body text-body-sm text-light-on-surface">
+                        {tx.notes}
+                      </p>
+                    )}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditTreatment(tx)}
+                        className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        <Icon name="edit" size={14} />
+                        <span>Edit</span>
+                      </button>
+                    </div>
                   </div>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    {tx.period}
-                  </p>
-                </div>
-              ))
-            ) : (
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                No past treatments listed.
-              </p>
-            )}
-          </section>
-        </div>
+                ))
+              ) : (
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  No ongoing treatments listed.
+                </p>
+              )}
+            </section>
+
+            <section className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 sm:p-6 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2.5">
+                <h3 className="font-title text-title-lg text-light-on-surface">
+                  Past Treatments
+                </h3>
+                <Badge variant="neutral">Completed</Badge>
+              </div>
+              {pastTreatments.length > 0 ? (
+                pastTreatments.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="p-3.5 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-label text-label-md text-light-on-surface">{tx.title}</p>
+                      <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
+                        {formatTreatmentCategory(tx.category)}
+                      </span>
+                    </div>
+                    <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                      {tx.startDate
+                        ? `${formatDate(tx.startDate)}${
+                            tx.endDate ? ` – ${formatDate(tx.endDate)}` : ' • Completed'
+                          }`
+                        : tx.period}
+                    </p>
+                    {tx.notes && (
+                      <p className="font-body text-body-sm text-light-on-surface">
+                        {tx.notes}
+                      </p>
+                    )}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditTreatment(tx)}
+                        className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        <Icon name="edit" size={14} />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  No past treatments listed.
+                </p>
+              )}
+            </section>
+          </div>
+        </section>
       </div>
+
+      {/* Add / Edit Treatment Modal */}
+      <Modal
+        open={txModalOpen}
+        onClose={() => setTxModalOpen(false)}
+        title={editingTx ? 'Edit Treatment' : 'Add Treatment'}
+        subtitle="Ongoing treatments appear under Current Treatments; Completed treatments appear under Past Treatments."
+        maxWidth="md"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              onClick={() => setTxModalOpen(false)}
+              disabled={txSaving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="treatment-form" loading={txSaving}>
+              {editingTx ? 'Save Changes' : 'Add Treatment'}
+            </Button>
+          </>
+        }
+      >
+        <form id="treatment-form" onSubmit={handleSaveTreatment} className="flex flex-col gap-4" noValidate>
+          {txErrors.form && (
+            <Alert variant="allergy" compact>
+              <span className="font-body text-body-sm">{txErrors.form}</span>
+            </Alert>
+          )}
+
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">
+              Treatment Name *
+            </span>
+            <input
+              type="text"
+              value={txForm.title}
+              onChange={(e) => setTxForm({ ...txForm, title: e.target.value })}
+              placeholder="e.g. Metformin 500 mg (BD after food)"
+              className={`w-full rounded border bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                txErrors.title ? 'border-light-error' : 'border-light-outline-variant'
+              }`}
+            />
+            {txErrors.title && (
+              <span className="font-body text-body-sm text-light-error">{txErrors.title}</span>
+            )}
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Category *
+              </span>
+              <select
+                value={txForm.category}
+                onChange={(e) =>
+                  setTxForm({ ...txForm, category: e.target.value as TreatmentCategory })
+                }
+                className={`w-full rounded border bg-light-surface-container-lowest pl-3 pr-9 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                  txErrors.category ? 'border-light-error' : 'border-light-outline-variant'
+                }`}
+              >
+                <option value="medication">Medication</option>
+                <option value="chemotherapy">Chemotherapy</option>
+                <option value="radiotherapy">Radiotherapy</option>
+                <option value="physiotherapy">Physiotherapy</option>
+                <option value="other">Other</option>
+              </select>
+              {txErrors.category && (
+                <span className="font-body text-body-sm text-light-error">{txErrors.category}</span>
+              )}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Status *
+              </span>
+              <select
+                value={txForm.status}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as 'current' | 'past';
+                  setTxForm({
+                    ...txForm,
+                    status: nextStatus,
+                    endDate: nextStatus === 'current' ? '' : txForm.endDate,
+                  });
+                  if (nextStatus === 'current' && txErrors.endDate) {
+                    setTxErrors({ ...txErrors, endDate: '' });
+                  }
+                }}
+                className={`w-full rounded border bg-light-surface-container-lowest pl-3 pr-9 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                  txErrors.status ? 'border-light-error' : 'border-light-outline-variant'
+                }`}
+              >
+                <option value="current">Ongoing</option>
+                <option value="past">Completed</option>
+              </select>
+              {txErrors.status && (
+                <span className="font-body text-body-sm text-light-error">{txErrors.status}</span>
+              )}
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">
+              Description
+            </span>
+            <textarea
+              rows={2}
+              value={txForm.notes}
+              onChange={(e) => setTxForm({ ...txForm, notes: e.target.value })}
+              placeholder="Optional dosage details, clinic notes, or instructions"
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Start Date *
+              </span>
+              <input
+                type="date"
+                value={txForm.startDate}
+                onChange={(e) => setTxForm({ ...txForm, startDate: e.target.value })}
+                className={`w-full rounded border bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                  txErrors.startDate ? 'border-light-error' : 'border-light-outline-variant'
+                }`}
+              />
+              {txErrors.startDate && (
+                <span className="font-body text-body-sm text-light-error">{txErrors.startDate}</span>
+              )}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                End Date {txForm.status === 'current' ? '(none for Ongoing)' : '(optional)'}
+              </span>
+              <input
+                type="date"
+                min={txForm.startDate || undefined}
+                disabled={txForm.status === 'current'}
+                value={txForm.status === 'current' ? '' : txForm.endDate}
+                onChange={(e) => setTxForm({ ...txForm, endDate: e.target.value })}
+                className={`w-full rounded border px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary ${
+                  txForm.status === 'current'
+                    ? 'bg-light-surface-container-low text-light-on-surface-variant'
+                    : 'bg-light-surface-container-lowest'
+                } ${txErrors.endDate ? 'border-light-error' : 'border-light-outline-variant'}`}
+              />
+              {txErrors.endDate && (
+                <span className="font-body text-body-sm text-light-error">{txErrors.endDate}</span>
+              )}
+            </label>
+          </div>
+        </form>
+      </Modal>
     </PortalLayout>
   );
 }

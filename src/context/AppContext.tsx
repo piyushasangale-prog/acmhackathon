@@ -48,6 +48,10 @@ interface AppContextValue {
     record: Omit<ConsultationRecord, 'id'>
   ) => Promise<ConsultationRecord>;
   addTreatment: (treatment: Omit<TreatmentRecord, 'id'>) => Promise<void>;
+  updateTreatment: (
+    treatmentId: string,
+    treatment: Omit<TreatmentRecord, 'id' | 'patientId'>
+  ) => Promise<void>;
   addSymptom: (symptom: Omit<SymptomLog, 'id'>) => Promise<void>;
   deleteSymptom: (symptomId: string) => Promise<void>;
   respondToAccessRequest: (requestId: string, decision: 'approved' | 'declined') => Promise<void>;
@@ -207,6 +211,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await apiService.addTreatment(treatment.patientId, treatment);
       await refreshData();
       pushToast('Treatment added', 'success');
+    },
+    [refreshData, pushToast]
+  );
+
+  const updateTreatment = useCallback(
+    async (
+      treatmentId: string,
+      treatment: Omit<TreatmentRecord, 'id' | 'patientId'>
+    ) => {
+      await apiService.updateTreatment(treatmentId, treatment);
+      await refreshData();
+      pushToast('Treatment updated', 'success');
     },
     [refreshData, pushToast]
   );
@@ -381,6 +397,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatePatientProfile,
         uploadConsultation,
         addTreatment,
+        updateTreatment,
         addSymptom,
         deleteSymptom,
         respondToAccessRequest,

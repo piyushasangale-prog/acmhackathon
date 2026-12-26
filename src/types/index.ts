@@ -24,6 +24,8 @@ export interface TreatmentRecord {
   category: TreatmentCategory;
   status: 'current' | 'past';
   notes?: string;
+  startDate?: string;
+  endDate?: string;
 }
 
 export interface PrescribedMedicine {

@@ -260,28 +260,41 @@ export function PatientHistoryPage() {
                 </p>
               </article>
 
-              <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-2">
+              <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-title text-title-md text-light-on-surface">
                     Current Treatments
                   </h2>
-                  {currentTreatments[0] && (
-                    <Badge variant="status">
-                      {formatTreatmentCategory(currentTreatments[0].category)}
-                    </Badge>
-                  )}
+                  <Badge variant="status">Ongoing</Badge>
                 </div>
                 {currentTreatments.length > 0 ? (
-                  <>
-                    <p className="font-body text-body-lg text-light-on-surface font-semibold">
-                      {currentTreatments[0].title.split('(')[0].trim()}
-                    </p>
-                    <p className="font-body text-body-sm text-light-on-surface-variant">
-                      {currentTreatments.length > 1
-                        ? `${currentTreatments[0].period} • +${currentTreatments.length - 1} more`
-                        : currentTreatments[0].period}
-                    </p>
-                  </>
+                  <div className="flex flex-col gap-2.5">
+                    {currentTreatments.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="p-3 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-label text-label-md text-light-on-surface">
+                            {tx.title}
+                          </p>
+                          <span className="font-label text-label-sm text-light-primary shrink-0">
+                            {formatTreatmentCategory(tx.category)}
+                          </span>
+                        </div>
+                        <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                          {tx.startDate
+                            ? `Started ${formatDate(tx.startDate)} • Ongoing`
+                            : tx.period}
+                        </p>
+                        {tx.notes && (
+                          <p className="font-body text-body-sm text-light-on-surface">
+                            {tx.notes}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <p className="font-body text-body-sm text-light-on-surface-variant">
                     No active treatments recorded.
@@ -289,26 +302,43 @@ export function PatientHistoryPage() {
                 )}
               </article>
 
-              <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-2">
+              <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-title text-title-md text-light-on-surface">
                     Past Treatments
                   </h2>
-                  {pastTreatments[0] && (
-                    <Badge variant="neutral">
-                      {formatTreatmentCategory(pastTreatments[0].category)}
-                    </Badge>
-                  )}
+                  <Badge variant="neutral">Completed</Badge>
                 </div>
                 {pastTreatments.length > 0 ? (
-                  <>
-                    <p className="font-body text-body-lg text-light-on-surface font-semibold">
-                      {pastTreatments[0].title.split('(')[0].trim()}
-                    </p>
-                    <p className="font-body text-body-sm text-light-on-surface-variant">
-                      {pastTreatments[0].period}
-                    </p>
-                  </>
+                  <div className="flex flex-col gap-2.5">
+                    {pastTreatments.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="p-3 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-label text-label-md text-light-on-surface">
+                            {tx.title}
+                          </p>
+                          <span className="font-label text-label-sm text-light-on-surface-variant shrink-0">
+                            {formatTreatmentCategory(tx.category)}
+                          </span>
+                        </div>
+                        <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                          {tx.startDate
+                            ? `${formatDate(tx.startDate)}${
+                                tx.endDate ? ` – ${formatDate(tx.endDate)}` : ' • Completed'
+                              }`
+                            : tx.period}
+                        </p>
+                        {tx.notes && (
+                          <p className="font-body text-body-sm text-light-on-surface">
+                            {tx.notes}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <p className="font-body text-body-sm text-light-on-surface-variant">
                     No past treatments recorded.

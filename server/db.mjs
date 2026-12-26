@@ -146,7 +146,9 @@ export function ensureSchema(db) {
       period TEXT NOT NULL,
       category TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('current', 'past')),
-      notes TEXT
+      notes TEXT,
+      start_date TEXT,
+      end_date TEXT
     );
 
     CREATE TABLE IF NOT EXISTS consultations (
@@ -242,6 +244,8 @@ export function ensureSchema(db) {
   // Additive column guards for pre-existing databases
   ensureColumn(db, 'patients', 'past_treatment_history', 'TEXT');
   ensureColumn(db, 'patients', 'current_treatment', 'TEXT');
+  ensureColumn(db, 'treatments', 'start_date', 'TEXT');
+  ensureColumn(db, 'treatments', 'end_date', 'TEXT');
   ensureColumn(db, 'appointments', 'status', "TEXT NOT NULL DEFAULT 'Scheduled'");
   ensureColumn(db, 'appointments', 'created_at', 'TEXT');
 
@@ -711,6 +715,8 @@ export function mapTreatment(row) {
     category: row.category,
     status: row.status,
     notes: row.notes || undefined,
+    startDate: row.start_date || undefined,
+    endDate: row.end_date || undefined,
   };
 }
 
