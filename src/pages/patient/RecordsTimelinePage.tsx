@@ -141,7 +141,7 @@ export function RecordsTimelinePage() {
         source: 'Patient Uploaded',
         reasonForVisit: uploadTitle.trim(),
         diagnosis: uploadDiagnosis.trim(),
-        clinicalAdvice: 'Uploaded by patient via SwasthyaLink demo portal.',
+        clinicalAdvice: 'Uploaded by patient via CareRecords demo portal.',
         medicines: [],
         attachments: [
           {
@@ -477,7 +477,7 @@ export function RecordsTimelinePage() {
         open={uploadOpen}
         onClose={closeUploadModal}
         title="Upload Medical Record"
-        subtitle="Add a prescription or diagnostic report to your SwasthyaLink timeline (demo localStorage)."
+        subtitle="Add a prescription or diagnostic report to your CareRecords timeline (demo localStorage)."
         maxWidth="lg"
         footer={
           <>

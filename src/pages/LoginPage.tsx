@@ -25,6 +25,8 @@ export function LoginPage() {
   const [bloodGroup, setBloodGroup] = useState('B+');
   const [speciality, setSpeciality] = useState('General Physician');
   const [clinic, setClinic] = useState('');
+  const [pastTreatmentHistory, setPastTreatmentHistory] = useState('');
+  const [currentTreatment, setCurrentTreatment] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -110,6 +112,8 @@ export function LoginPage() {
           bloodGroup,
           speciality,
           clinic,
+          pastTreatmentHistory: role === 'patient' ? pastTreatmentHistory : undefined,
+          currentTreatment: role === 'patient' ? currentTreatment : undefined,
         });
         navigate(auth.role === 'patient' ? '/patient/dashboard' : '/doctor/dashboard');
       }
@@ -123,10 +127,37 @@ export function LoginPage() {
   return (
     <PublicLayout>
       <div className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-12">
-        <section className="w-full max-w-md bg-light-surface-container-lowest border border-light-outline-variant rounded p-6 sm:p-8 text-left">
+        <section className="w-full max-w-md md:max-w-4xl bg-light-surface-container-lowest border border-light-outline-variant rounded overflow-hidden grid grid-cols-1 md:grid-cols-2 text-left">
+          <div
+            className="hidden md:flex items-center justify-center overflow-hidden"
+            style={{
+              background: 'linear-gradient(to right, #CEE2E1 0%, #CEE2E1 86.18%, #FFFFFF 86.18%, #FFFFFF 100%)',
+            }}
+          >
+            <div
+              className="relative w-full aspect-[680/760] overflow-hidden"
+              style={{
+                maskImage: 'linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)',
+              }}
+            >
+              <img
+                src={`${import.meta.env.BASE_URL}images/login-medical.png`}
+                alt="CareRecords stethoscope illustration"
+                className="absolute max-w-none h-auto select-none pointer-events-none"
+                style={{
+                  width: '223.53%',
+                  left: '-5.88%',
+                  top: '-22.63%',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 text-left">
           <header className="mb-5">
             <h1 className="font-headline text-headline-lg text-light-on-surface">
-              {mode === 'login' ? 'Sign in to SwasthyaLink' : 'Create demo account'}
+              {mode === 'login' ? 'Sign in to CareRecords' : 'Create demo account'}
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant mt-1">
               One patient. One connected medical history.
@@ -273,6 +304,36 @@ export function LoginPage() {
                   )}
                 </div>
 
+                {role === 'patient' && (
+                  <>
+                    <label className="flex flex-col gap-1.5 text-left">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Past treatment history
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={pastTreatmentHistory}
+                        onChange={(e) => setPastTreatmentHistory(e.target.value)}
+                        placeholder="Optional: previous surgeries, therapies, or completed medications"
+                        className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5 text-left">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Current treatment
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={currentTreatment}
+                        onChange={(e) => setCurrentTreatment(e.target.value)}
+                        placeholder="Optional: ongoing medications, therapies, or care plans"
+                        className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                    </label>
+                  </>
+                )}
+
                 {role === 'doctor' && (
                   <label className="flex flex-col gap-1.5 text-left">
                     <span className="font-label text-label-md text-light-on-surface">
@@ -360,7 +421,7 @@ export function LoginPage() {
 
           <div className="mt-6 pt-5 border-t border-light-outline-variant flex items-center justify-between gap-2">
             <span className="font-body text-body-md text-light-on-surface-variant">
-              {mode === 'login' ? 'New to SwasthyaLink?' : 'Already have an account?'}
+              {mode === 'login' ? 'New to CareRecords?' : 'Already have an account?'}
             </span>
             <button
               type="button"
@@ -369,6 +430,7 @@ export function LoginPage() {
             >
               {mode === 'login' ? 'Register new account' : 'Back to sign in'}
             </button>
+          </div>
           </div>
         </section>
       </div>

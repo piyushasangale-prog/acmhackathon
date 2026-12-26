@@ -27,10 +27,20 @@ export function MyPatientsPage() {
     [state.accessGrants, doctor.id]
   );
 
+  const bookedPatientIds = useMemo(
+    () =>
+      new Set(
+        state.appointments
+          .filter((a) => a.doctorId === doctor.id && a.status !== 'Cancelled')
+          .map((a) => a.patientId)
+      ),
+    [state.appointments, doctor.id]
+  );
+
   const visiblePatients = useMemo(() => {
     const q = query.trim().toLowerCase();
     return state.patients
-      .filter((p) => allowedPatientIds.has(p.id))
+      .filter((p) => allowedPatientIds.has(p.id) || bookedPatientIds.has(p.id))
       .filter((p) => {
         if (!q) return true;
         return `${p.fullName} ${p.id} ${p.primaryCondition} ${p.allergies.join(' ')}`
@@ -42,7 +52,7 @@ export function MyPatientsPage() {
           ? b.lastVisitDate.localeCompare(a.lastVisitDate)
           : a.lastVisitDate.localeCompare(b.lastVisitDate)
       );
-  }, [state.patients, allowedPatientIds, query, sortOrder]);
+  }, [state.patients, allowedPatientIds, bookedPatientIds, query, sortOrder]);
 
   const handleQueryChange = (val: string) => {
     setQuery(val);
@@ -61,7 +71,7 @@ export function MyPatientsPage() {
             My Patients
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant mt-0.5">
-            Patients who have granted you access to their medical records.
+            Patients who have granted you access or booked an appointment with you.
           </p>
         </header>
 
@@ -143,6 +153,9 @@ export function MyPatientsPage() {
                           <p className="font-label text-label-md text-light-on-surface">
                             {patient.fullName}
                           </p>
+                          <Badge variant={allowedPatientIds.has(patient.id) ? 'status' : 'neutral'}>
+                            {allowedPatientIds.has(patient.id) ? 'Full Access' : 'Booked Only'}
+                          </Badge>
                           {patient.allergies.length > 0 && (
                             <Badge variant="allergy">{patient.allergies[0]}</Badge>
                           )}

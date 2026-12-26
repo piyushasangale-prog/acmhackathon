@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PortalLayout } from '../../components/layout/PortalLayout';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon } from '../../components/ui/Icon';
 import { useApp } from '../../context/AppContext';
 import type { PrescribedMedicine } from '../../types';
@@ -24,19 +25,25 @@ function createEmptyMedicine(): PrescribedMedicine {
 
 export function AddConsultationPage() {
   const { patientId } = useParams<{ patientId: string }>();
+  const navigate = useNavigate();
   const { state, session, saveConsultationByDoctor } = useApp();
 
   const doctor =
     state.doctors.find((d) => d.id === session?.userId) || state.doctors[0];
-  const patient =
-    state.patients.find((p) => p.id === patientId) || state.patients[0];
+  const hasAccess = Boolean(
+    patientId &&
+      state.accessGrants.some(
+        (g) => g.patientId === patientId && g.doctorId === doctor.id && g.status === 'allowed'
+      )
+  );
+  const patient = hasAccess ? state.patients.find((p) => p.id === patientId) : undefined;
 
   const [consultDate, setConsultDate] = useState('2026-12-23');
   const [reasonForVisit, setReasonForVisit] = useState(
     'Routine glycaemic review & mild afternoon fatigue'
   );
   const [diagnosis, setDiagnosis] = useState(
-    `${patient.primaryCondition} — routine follow-up`
+    `${patient?.primaryCondition || 'General review'} — routine follow-up`
   );
   const [symptomsObserved, setSymptomsObserved] = useState(
     'Mild afternoon fatigue; occasional morning thirst.'
@@ -72,6 +79,21 @@ export function AddConsultationPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
+
+  if (!patient || !hasAccess) {
+    return (
+      <PortalLayout portal="doctor">
+        <div className="max-w-3xl">
+          <EmptyState
+            title="Access denied"
+            description="An approved patient access grant is required before adding consultations."
+            actionLabel="Back to My Patients"
+            onAction={() => navigate('/doctor/patients')}
+          />
+        </div>
+      </PortalLayout>
+    );
+  }
 
   const updateMedicine = (
     index: number,

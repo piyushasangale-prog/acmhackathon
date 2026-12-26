@@ -1,19 +1,118 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PortalLayout } from '../../components/layout/PortalLayout';
+import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Icon } from '../../components/ui/Icon';
+import { Modal } from '../../components/ui/Modal';
 import { useApp } from '../../context/AppContext';
-import { formatDate } from '../../utils/formatters';
+import { apiService } from '../../services/api';
+import { formatDate, getTodayISO } from '../../utils/formatters';
+
+const TIME_SLOTS = [
+  '09:30 AM',
+  '10:00 AM',
+  '10:30 AM',
+  '11:00 AM',
+  '11:15 AM',
+  '11:30 AM',
+  '12:00 PM',
+  '02:00 PM',
+  '03:00 PM',
+  '04:00 PM',
+  '05:00 PM',
+  '06:00 PM',
+];
 
 export function MyDoctorsPage() {
-  const { state, session } = useApp();
+  const { state, session, bookAppointment } = useApp();
   const patient =
     state.patients.find((p) => p.id === session?.userId) || state.patients[0];
 
   const [query, setQuery] = useState('');
   const [speciality, setSpeciality] = useState('all');
+
+  // Booking modal state
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookDoctorId, setBookDoctorId] = useState('');
+  const [bookDate, setBookDate] = useState(getTodayISO());
+  const [bookTime, setBookTime] = useState('10:00 AM');
+  const [bookReason, setBookReason] = useState('');
+  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  const [bookError, setBookError] = useState('');
+  const [booking, setBooking] = useState(false);
+
+  const openBooking = (doctorId: string) => {
+    setBookDoctorId(doctorId);
+    setBookDate(getTodayISO());
+    setBookTime('10:00 AM');
+    setBookReason('');
+    setBookError('');
+    setBookingOpen(true);
+  };
+
+  useEffect(() => {
+    if (!bookingOpen || !bookDoctorId || !bookDate) return;
+    let active = true;
+    apiService
+      .getBookedSlots(bookDoctorId, bookDate)
+      .then((slots) => {
+        if (active) setBookedSlots(slots);
+      })
+      .catch(() => {
+        if (active) setBookedSlots([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bookingOpen, bookDoctorId, bookDate]);
+
+  const handleBookSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBookError('');
+    if (!bookDoctorId) {
+      setBookError('Please select a doctor.');
+      return;
+    }
+    if (!bookDate || bookDate < getTodayISO()) {
+      setBookError('Cannot book an appointment in the past.');
+      return;
+    }
+    if (!bookTime) {
+      setBookError('Please select a time slot.');
+      return;
+    }
+    if (bookedSlots.includes(bookTime)) {
+      setBookError('That time slot is already booked. Choose another time.');
+      return;
+    }
+    if (!bookReason.trim()) {
+      setBookError('Please enter the reason for your visit.');
+      return;
+    }
+
+    setBooking(true);
+    try {
+      await bookAppointment({
+        doctorId: bookDoctorId,
+        date: bookDate,
+        time: bookTime,
+        reason: bookReason.trim(),
+      });
+      setBookingOpen(false);
+    } catch (err) {
+      setBookError(err instanceof Error ? err.message : 'Unable to book appointment.');
+      // Refresh slots in case of conflict
+      apiService
+        .getBookedSlots(bookDoctorId, bookDate)
+        .then(setBookedSlots)
+        .catch(() => undefined);
+    } finally {
+      setBooking(false);
+    }
+  };
 
   const specialities = useMemo(
     () => Array.from(new Set(state.doctors.map((d) => d.speciality))),
@@ -41,16 +140,24 @@ export function MyDoctorsPage() {
               My Doctors
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant mt-0.5">
-              Doctors connected to your SwasthyaLink record and their current access status.
+              Doctors connected to your CareRecords record and their current access status.
             </p>
           </div>
-          <Link
-            to="/patient/share-access"
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-state-change font-label text-label-lg"
-          >
-            <Icon name="share" size={18} />
-            <span>Manage Access</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {state.doctors.length > 0 && (
+              <Button variant="secondary" onClick={() => openBooking(state.doctors[0].id)}>
+                <Icon name="event" size={18} />
+                <span>Book Appointment</span>
+              </Button>
+            )}
+            <Link
+              to="/patient/share-access"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-state-change font-label text-label-lg"
+            >
+              <Icon name="share" size={18} />
+              <span>Manage Access</span>
+            </Link>
+          </div>
         </header>
 
         {/* Search & Filter */}
@@ -146,6 +253,9 @@ export function MyDoctorsPage() {
                   </div>
 
                   <div className="pt-3 border-t border-light-outline-variant flex flex-wrap items-center gap-2.5">
+                    <Button size="sm" onClick={() => openBooking(doc.id)}>
+                      Book Appointment
+                    </Button>
                     <Link
                       to={`/patient/share-access?doctor=${doc.id}`}
                       className="inline-flex items-center justify-center px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:bg-light-primary-container hover:border-light-primary font-label text-label-md transition-colors duration-state-change"
@@ -175,6 +285,104 @@ export function MyDoctorsPage() {
           />
         )}
       </div>
+
+      {/* Book Appointment Modal */}
+      <Modal
+        open={bookingOpen}
+        onClose={() => setBookingOpen(false)}
+        title="Book Appointment"
+        subtitle="Select a doctor, date, and available time slot."
+        maxWidth="md"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              onClick={() => setBookingOpen(false)}
+              disabled={booking}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="book-appointment-form" loading={booking}>
+              Confirm Booking
+            </Button>
+          </>
+        }
+      >
+        <form id="book-appointment-form" onSubmit={handleBookSubmit} className="flex flex-col gap-4" noValidate>
+          {bookError && (
+            <Alert variant="allergy" compact>
+              <span className="font-body text-body-sm">{bookError}</span>
+            </Alert>
+          )}
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">Doctor</span>
+            <select
+              value={bookDoctorId}
+              onChange={(e) => {
+                setBookDoctorId(e.target.value);
+                setBookError('');
+              }}
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest pl-3 pr-9 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            >
+              {state.doctors.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} — {d.speciality}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">Date</span>
+              <input
+                type="date"
+                min={getTodayISO()}
+                value={bookDate}
+                onChange={(e) => {
+                  setBookDate(e.target.value);
+                  setBookError('');
+                }}
+                className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">Time slot</span>
+              <select
+                value={bookTime}
+                onChange={(e) => {
+                  setBookTime(e.target.value);
+                  setBookError('');
+                }}
+                className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest pl-3 pr-9 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              >
+                {TIME_SLOTS.map((slot) => {
+                  const taken = bookedSlots.includes(slot);
+                  return (
+                    <option key={slot} value={slot} disabled={taken}>
+                      {taken ? `${slot} (Booked)` : slot}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface">Reason for visit</span>
+            <input
+              type="text"
+              value={bookReason}
+              onChange={(e) => {
+                setBookReason(e.target.value);
+                setBookError('');
+              }}
+              placeholder="e.g. Routine check-up, follow-up review"
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+        </form>
+      </Modal>
     </PortalLayout>
   );
 }

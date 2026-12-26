@@ -6,14 +6,40 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { useApp } from '../../context/AppContext';
-import { formatDate, formatShortDate } from '../../utils/formatters';
+import { formatDate, formatShortDate, getTodayISO } from '../../utils/formatters';
 
 export function PatientDashboardPage() {
-  const { state, session, respondToAccessRequest } = useApp();
+  const { state, session, respondToAccessRequest, updateAppointmentStatus } = useApp();
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
+  const [busyAptId, setBusyAptId] = useState<string | null>(null);
 
   const patient =
     state.patients.find((p) => p.id === session?.userId) || state.patients[0];
+
+  const todayISO = getTodayISO();
+  const patientFollowUps = (state.followUps || [])
+    .filter((f) => f.patientId === patient.id)
+    .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate));
+  const upcomingFollowUps = patientFollowUps.filter(
+    (f) => f.status === 'Upcoming' && f.followUpDate >= todayISO
+  );
+  const otherFollowUps = patientFollowUps.filter(
+    (f) => !(f.status === 'Upcoming' && f.followUpDate >= todayISO)
+  );
+  const nextFollowUp = upcomingFollowUps[0];
+
+  const patientAppointments = state.appointments
+    .filter((a) => a.patientId === patient.id)
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+
+  const handleCancelAppointment = async (aptId: string) => {
+    setBusyAptId(aptId);
+    try {
+      await updateAppointmentStatus(aptId, 'Cancelled');
+    } finally {
+      setBusyAptId(null);
+    }
+  };
 
   const patientConsults = state.consultations
     .filter((c) => c.patientId === patient.id)
@@ -152,10 +178,18 @@ export function PatientDashboardPage() {
             </header>
             <div className="flex flex-col gap-1">
               <p className="font-body text-body-lg text-light-on-surface font-semibold tabular-nums">
-                {patient.nextFollowUpDate ? formatDate(patient.nextFollowUpDate) : 'Not scheduled'}
+                {nextFollowUp
+                  ? formatDate(nextFollowUp.followUpDate)
+                  : patient.nextFollowUpDate
+                  ? formatDate(patient.nextFollowUpDate)
+                  : 'Not scheduled'}
               </p>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                {patient.nextFollowUpDoctor
+                {nextFollowUp
+                  ? `${nextFollowUp.doctorName || 'Doctor'}${
+                      nextFollowUp.doctorSpeciality ? ` • ${nextFollowUp.doctorSpeciality}` : ''
+                    }`
+                  : patient.nextFollowUpDoctor
                   ? `${patient.nextFollowUpDoctor}${
                       patient.nextFollowUpSpeciality ? ` • ${patient.nextFollowUpSpeciality}` : ''
                     }`
@@ -288,6 +322,142 @@ export function PatientDashboardPage() {
                 className="font-label text-label-md text-light-primary hover:underline"
               >
                 Manage doctor permissions
+              </Link>
+            </footer>
+          </article>
+        </div>
+
+        {/* Follow-ups & Appointments */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <article className="lg:col-span-6 h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col gap-4">
+            <header className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+              <h2 className="font-title text-title-md text-light-on-surface">
+                Follow-ups
+              </h2>
+              <Badge variant="status">{upcomingFollowUps.length} Upcoming</Badge>
+            </header>
+            {patientFollowUps.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {upcomingFollowUps.length > 0 && (
+                  <div className="flex flex-col gap-2.5">
+                    <p className="font-label text-label-sm text-light-primary">
+                      Upcoming Follow-ups
+                    </p>
+                    {upcomingFollowUps.map((fu) => (
+                      <div
+                        key={fu.id}
+                        className="p-3 rounded bg-light-primary-container border border-light-outline-variant flex flex-col gap-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-mono-sm text-light-primary tabular-nums">
+                            {formatDate(fu.followUpDate)}
+                          </span>
+                          <Badge variant="status">{fu.status}</Badge>
+                        </div>
+                        <p className="font-label text-label-md text-light-on-surface">
+                          {fu.doctorName || 'Doctor'}
+                          {fu.doctorSpeciality ? ` (${fu.doctorSpeciality})` : ''}
+                        </p>
+                        <p className="font-body text-body-sm text-light-on-surface">
+                          {fu.notes}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {otherFollowUps.length > 0 && (
+                  <div className="flex flex-col gap-2.5">
+                    <p className="font-label text-label-sm text-light-on-surface-variant">
+                      Past / Completed Follow-ups
+                    </p>
+                    {otherFollowUps.map((fu) => (
+                      <div
+                        key={fu.id}
+                        className="p-3 rounded bg-light-surface border border-light-outline-variant flex flex-col gap-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                            {formatDate(fu.followUpDate)}
+                          </span>
+                          <Badge variant="neutral">{fu.status}</Badge>
+                        </div>
+                        <p className="font-label text-label-md text-light-on-surface">
+                          {fu.doctorName || 'Doctor'}
+                        </p>
+                        <p className="font-body text-body-sm text-light-on-surface-variant">
+                          {fu.notes}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-3.5 rounded bg-light-surface border border-light-outline-variant">
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  No follow-ups scheduled yet.
+                </p>
+              </div>
+            )}
+          </article>
+
+          <article className="lg:col-span-6 h-full bg-light-surface-container-lowest border border-light-outline-variant rounded p-5 flex flex-col justify-between gap-4">
+            <div className="flex flex-col gap-3">
+              <header className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+                <h2 className="font-title text-title-md text-light-on-surface">
+                  Appointments
+                </h2>
+                <Badge variant="neutral">{patientAppointments.length} Total</Badge>
+              </header>
+              {patientAppointments.length > 0 ? (
+                <div className="flex flex-col gap-2.5">
+                  {patientAppointments.map((apt) => (
+                    <div
+                      key={apt.id}
+                      className="p-3 rounded bg-light-surface border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-label text-label-md text-light-on-surface">
+                            {apt.doctorName || apt.doctorId}
+                          </p>
+                          <Badge
+                            variant={apt.status === 'Scheduled' ? 'status' : 'neutral'}
+                          >
+                            {apt.status || 'Scheduled'}
+                          </Badge>
+                        </div>
+                        <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                          {formatDate(apt.date)} • {apt.time} • {apt.reason}
+                        </p>
+                      </div>
+                      {(apt.status || 'Scheduled') === 'Scheduled' && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          loading={busyAptId === apt.id}
+                          onClick={() => handleCancelAppointment(apt.id)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-3.5 rounded bg-light-surface border border-light-outline-variant">
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    No appointments booked yet.
+                  </p>
+                </div>
+              )}
+            </div>
+            <footer className="pt-3 border-t border-light-outline-variant">
+              <Link
+                to="/patient/doctors"
+                className="font-label text-label-md text-light-primary hover:underline"
+              >
+                Book an appointment with a doctor
               </Link>
             </footer>
           </article>

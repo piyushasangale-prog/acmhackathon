@@ -1,25 +1,25 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  EMPTY_APP_STATE,
   apiService,
-  loadLocalSession,
-  loadLocalState,
-  saveLocalSession,
-  saveLocalState,
+  type BookAppointmentPayload,
+  type CreateFollowUpPayload,
   type LoginPayload,
   type RegisterPayload,
 } from '../services/api';
 import type {
-  AccessHistoryEntry,
   AccessRequest,
   AppState,
+  AppointmentItem,
   AuthSession,
   ConsultationRecord,
   DoctorProfile,
+  FollowUpRecord,
   PatientProfile,
   SymptomLog,
   TreatmentRecord,
 } from '../types';
-import { formatDate, formatTimestampNow, generatePatientId, getTodayISO, uid } from '../utils/formatters';
+import { uid } from '../utils/formatters';
 
 export interface ToastItem {
   id: string;
@@ -30,20 +30,28 @@ export interface ToastItem {
 interface AppContextValue {
   state: AppState;
   session: AuthSession | null;
+  authLoading: boolean;
   toasts: ToastItem[];
   dismissToast: (id: string) => void;
   pushToast: (message: string, variant?: ToastItem['variant']) => void;
   login: (payload: LoginPayload) => Promise<AuthSession>;
   register: (payload: RegisterPayload) => Promise<AuthSession>;
-  logout: () => void;
-  resetDemo: () => void;
+  logout: () => Promise<void>;
+  refreshData: () => Promise<void>;
 
   // Patient helpers
-  updatePatientProfile: (patientId: string, patch: Partial<PatientProfile>) => Promise<void>;
+  updatePatientProfile: (
+    patientId: string,
+    patch: Partial<PatientProfile> & { currentPassword?: string; newPassword?: string }
+  ) => Promise<void>;
   uploadConsultation: (
     record: Omit<ConsultationRecord, 'id'>
   ) => Promise<ConsultationRecord>;
   addTreatment: (treatment: Omit<TreatmentRecord, 'id'>) => Promise<void>;
+  updateTreatment: (
+    treatmentId: string,
+    treatment: Omit<TreatmentRecord, 'id' | 'patientId'>
+  ) => Promise<void>;
   addSymptom: (symptom: Omit<SymptomLog, 'id'>) => Promise<void>;
   deleteSymptom: (symptomId: string) => Promise<void>;
   respondToAccessRequest: (requestId: string, decision: 'approved' | 'declined') => Promise<void>;
@@ -54,9 +62,17 @@ interface AppContextValue {
     sharedConsultationIds: string[]
   ) => Promise<void>;
   revokeDoctorAccess: (patientId: string, doctorId: string) => Promise<void>;
+  bookAppointment: (payload: BookAppointmentPayload) => Promise<AppointmentItem>;
+  updateAppointmentStatus: (
+    appointmentId: string,
+    status: 'Scheduled' | 'Completed' | 'Cancelled'
+  ) => Promise<AppointmentItem>;
 
   // Doctor helpers
-  updateDoctorProfile: (doctorId: string, patch: Partial<DoctorProfile>) => Promise<void>;
+  updateDoctorProfile: (
+    doctorId: string,
+    patch: Partial<DoctorProfile> & { currentPassword?: string; newPassword?: string }
+  ) => Promise<void>;
   sendAccessRequest: (doctorId: string, patientId: string) => Promise<AccessRequest>;
   logAccessHistory: (
     patientId: string,
@@ -67,22 +83,20 @@ interface AppContextValue {
     record: Omit<ConsultationRecord, 'id'>,
     updateFollowUp?: { date: string; instructions: string }
   ) => Promise<ConsultationRecord>;
+  createFollowUp: (payload: CreateFollowUpPayload) => Promise<FollowUpRecord>;
+  updateFollowUpStatus: (
+    followUpId: string,
+    status: 'Upcoming' | 'Completed' | 'Cancelled'
+  ) => Promise<FollowUpRecord>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AppState>(() => loadLocalState());
-  const [session, setSession] = useState<AuthSession | null>(() => loadLocalSession());
+  const [state, setState] = useState<AppState>(EMPTY_APP_STATE);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-
-  useEffect(() => {
-    saveLocalState(state);
-  }, [state]);
-
-  useEffect(() => {
-    saveLocalSession(session);
-  }, [session]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -99,199 +113,132 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const refreshData = useCallback(async () => {
+    const nextState = await apiService.getBootstrap();
+    setState(nextState);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const me = await apiService.getMe();
+        if (!active) return;
+        setSession(me);
+        if (me) {
+          const nextState = await apiService.getBootstrap();
+          if (active) setState(nextState);
+        }
+      } catch {
+        if (active) {
+          setSession(null);
+          setState(EMPTY_APP_STATE);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const login = useCallback(
     async (payload: LoginPayload): Promise<AuthSession> => {
-      const auth = await apiService.login(state, payload);
+      const auth = await apiService.login(payload);
       setSession(auth);
+      await refreshData();
       pushToast(`Signed in as ${auth.name}`, 'success');
       return auth;
     },
-    [state, pushToast]
+    [refreshData, pushToast]
   );
 
   const register = useCallback(
     async (payload: RegisterPayload): Promise<AuthSession> => {
-      await apiService.simulateSave(null, 350);
-      const emailLower = payload.email.trim().toLowerCase();
-      const exists = state.credentials.some(
-        (c) => c.role === payload.role && c.email.toLowerCase() === emailLower
+      const auth = await apiService.register(payload);
+      setSession(auth);
+      await refreshData();
+      pushToast(
+        auth.role === 'patient'
+          ? `Patient account created (${auth.userId})`
+          : `Doctor account created for ${auth.name}`,
+        'success'
       );
-      if (exists) {
-        throw new Error(`A ${payload.role} account with this email already exists.`);
-      }
-
-      if (payload.role === 'patient') {
-        const newId = generatePatientId(state.patients.map((p) => p.id));
-        const newPatient: PatientProfile = {
-          id: newId,
-          fullName: payload.fullName.trim(),
-          email: payload.email.trim(),
-          dateOfBirth: '1995-01-01',
-          age: 31,
-          gender: 'Other',
-          bloodGroup: payload.bloodGroup || 'O+',
-          phone: payload.phone.trim(),
-          allergies: [],
-          medicationAllergiesText: 'None reported',
-          otherAllergiesText: 'None reported',
-          primaryCondition: 'General wellness',
-          conditionsSummary: 'No chronic conditions recorded',
-          conditionsDiagnosed: 'Registered via demo signup',
-          deficiencies: 'None reported',
-          otherConditions: 'None reported',
-          precautions: 'None recorded yet.',
-          importantNotes: 'Update your profile to complete medical history.',
-          emergencyContact: {
-            name: 'Emergency Contact',
-            relation: 'Family',
-            phone: payload.phone.trim(),
-          },
-          joinedDate: getTodayISO(),
-          lastVisitDate: getTodayISO(),
-        };
-
-        const auth: AuthSession = {
-          role: 'patient',
-          userId: newId,
-          name: newPatient.fullName,
-          email: newPatient.email,
-        };
-
-        setState((prev) => ({
-          ...prev,
-          patients: [newPatient, ...prev.patients],
-          credentials: [
-            ...prev.credentials,
-            {
-              id: newId,
-              role: 'patient',
-              name: newPatient.fullName,
-              email: newPatient.email,
-              password: payload.password,
-            },
-          ],
-        }));
-        setSession(auth);
-        pushToast(`Demo patient account created (${newId})`, 'success');
-        return auth;
-      } else {
-        const newDocId = uid('doc');
-        const newDoc: DoctorProfile = {
-          id: newDocId,
-          name: payload.fullName.trim().startsWith('Dr.')
-            ? payload.fullName.trim()
-            : `Dr. ${payload.fullName.trim()}`,
-          email: payload.email.trim(),
-          registrationId: `MMC-2026-${Math.floor(10000 + Math.random() * 89999)}`,
-          qualification: 'MBBS',
-          speciality: payload.speciality?.trim() || 'General Physician',
-          clinic: payload.clinic?.trim() || 'SwasthyaLink Partner Clinic',
-          city: 'Pune',
-          phone: payload.phone.trim(),
-        };
-
-        const auth: AuthSession = {
-          role: 'doctor',
-          userId: newDocId,
-          name: newDoc.name,
-          email: newDoc.email,
-        };
-
-        setState((prev) => ({
-          ...prev,
-          doctors: [...prev.doctors, newDoc],
-          credentials: [
-            ...prev.credentials,
-            {
-              id: newDocId,
-              role: 'doctor',
-              name: newDoc.name,
-              email: newDoc.email,
-              password: payload.password,
-            },
-          ],
-        }));
-        setSession(auth);
-        pushToast(`Demo doctor account created for ${newDoc.name}`, 'success');
-        return auth;
-      }
+      return auth;
     },
-    [state.credentials, state.patients, pushToast]
+    [refreshData, pushToast]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await apiService.logout();
+    } catch {
+      // Clear local session regardless of network hiccup
+    }
     setSession(null);
-    pushToast('Signed out of SwasthyaLink demo session', 'info');
-  }, [pushToast]);
-
-  const resetDemo = useCallback(() => {
-    const fresh = apiService.resetDemoData();
-    setState(fresh);
-    setSession(null);
-    pushToast('Demo data restored to initial sample state', 'info');
+    setState(EMPTY_APP_STATE);
+    pushToast('Signed out of CareRecords', 'info');
   }, [pushToast]);
 
   const updatePatientProfile = useCallback(
-    async (patientId: string, patch: Partial<PatientProfile>) => {
-      await apiService.simulateSave(patch, 260);
+    async (
+      patientId: string,
+      patch: Partial<PatientProfile> & { currentPassword?: string; newPassword?: string }
+    ) => {
+      const res = await apiService.updatePatientProfile(patientId, patch);
       setState((prev) => ({
         ...prev,
-        patients: prev.patients.map((p) => (p.id === patientId ? { ...p, ...patch } : p)),
-        credentials: prev.credentials.map((c) =>
-          c.id === patientId && patch.fullName ? { ...c, name: patch.fullName } : c
-        ),
+        patients: prev.patients.map((p) => (p.id === patientId ? res.patient : p)),
       }));
-      setSession((prev) =>
-        prev && prev.userId === patientId && patch.fullName
-          ? { ...prev, name: patch.fullName }
-          : prev
-      );
+      setSession(res.session);
     },
     []
   );
 
   const uploadConsultation = useCallback(
     async (record: Omit<ConsultationRecord, 'id'>): Promise<ConsultationRecord> => {
-      const created: ConsultationRecord = { ...record, id: uid('cons') };
-      await apiService.simulateSave(created, 320);
-      setState((prev) => ({
-        ...prev,
-        consultations: [created, ...prev.consultations],
-        patients: prev.patients.map((p) =>
-          p.id === record.patientId && record.date > p.lastVisitDate
-            ? { ...p, lastVisitDate: record.date }
-            : p
-        ),
-      }));
+      const created = await apiService.uploadConsultation(record.patientId, record);
+      await refreshData();
       pushToast('Record added to your medical timeline', 'success');
       return created;
     },
-    [pushToast]
+    [refreshData, pushToast]
   );
 
   const addTreatment = useCallback(
     async (treatment: Omit<TreatmentRecord, 'id'>) => {
-      const created: TreatmentRecord = { ...treatment, id: uid('tx') };
-      await apiService.simulateSave(created, 200);
-      setState((prev) => ({ ...prev, treatments: [created, ...prev.treatments] }));
+      await apiService.addTreatment(treatment.patientId, treatment);
+      await refreshData();
       pushToast('Treatment added', 'success');
     },
-    [pushToast]
+    [refreshData, pushToast]
+  );
+
+  const updateTreatment = useCallback(
+    async (
+      treatmentId: string,
+      treatment: Omit<TreatmentRecord, 'id' | 'patientId'>
+    ) => {
+      await apiService.updateTreatment(treatmentId, treatment);
+      await refreshData();
+      pushToast('Treatment updated', 'success');
+    },
+    [refreshData, pushToast]
   );
 
   const addSymptom = useCallback(
     async (symptom: Omit<SymptomLog, 'id'>) => {
-      const created: SymptomLog = { ...symptom, id: uid('sym') };
-      await apiService.simulateSave(created, 200);
-      setState((prev) => ({ ...prev, symptoms: [created, ...prev.symptoms] }));
+      await apiService.addSymptom(symptom.patientId, symptom);
+      await refreshData();
       pushToast('Symptom logged to your tracker', 'success');
     },
-    [pushToast]
+    [refreshData, pushToast]
   );
 
   const deleteSymptom = useCallback(
     async (symptomId: string) => {
-      await apiService.simulateSave(symptomId, 160);
+      await apiService.deleteSymptom(symptomId);
       setState((prev) => ({
         ...prev,
         symptoms: prev.symptoms.filter((s) => s.id !== symptomId),
@@ -303,234 +250,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const respondToAccessRequest = useCallback(
     async (requestId: string, decision: 'approved' | 'declined') => {
-      await apiService.simulateSave(decision, 240);
-      setState((prev) => {
-        const req = prev.accessRequests.find((r) => r.id === requestId);
-        if (!req) return prev;
-
-        const updatedRequests = prev.accessRequests.map((r) =>
-          r.id === requestId ? { ...r, status: decision } : r
-        );
-
-        let updatedGrants = [...prev.accessGrants];
-        if (decision === 'approved') {
-          const existingGrant = updatedGrants.find(
-            (g) => g.patientId === req.patientId && g.doctorId === req.doctorId
-          );
-          const patientConsults = prev.consultations
-            .filter((c) => c.patientId === req.patientId)
-            .map((c) => c.id);
-
-          if (existingGrant) {
-            updatedGrants = updatedGrants.map((g) =>
-              g.id === existingGrant.id
-                ? {
-                    ...g,
-                    status: 'allowed',
-                    sharedSummary: true,
-                    grantedDate: getTodayISO(),
-                  }
-                : g
-            );
-          } else {
-            updatedGrants.unshift({
-              id: uid('grant'),
-              patientId: req.patientId,
-              doctorId: req.doctorId,
-              grantedDate: getTodayISO(),
-              sharedSummary: true,
-              sharedConsultationIds: patientConsults.slice(0, 1),
-              status: 'allowed',
-            });
-          }
-        }
-
-        return {
-          ...prev,
-          accessRequests: updatedRequests,
-          accessGrants: updatedGrants,
-        };
-      });
+      await apiService.respondToAccessRequest(requestId, decision);
+      await refreshData();
       pushToast(
-        decision === 'approved'
-          ? 'Doctor access approved'
-          : 'Access request declined',
+        decision === 'approved' ? 'Doctor access approved' : 'Access request declined',
         decision === 'approved' ? 'success' : 'info'
       );
     },
-    [pushToast]
+    [refreshData, pushToast]
   );
 
   const grantDoctorAccess = useCallback(
     async (
-      patientId: string,
+      _patientId: string,
       doctorId: string,
       sharedSummary: boolean,
       sharedConsultationIds: string[]
     ) => {
-      await apiService.simulateSave(null, 240);
-      setState((prev) => {
-        const existing = prev.accessGrants.find(
-          (g) => g.patientId === patientId && g.doctorId === doctorId
-        );
-        const updatedGrants = existing
-          ? prev.accessGrants.map((g) =>
-              g.id === existing.id
-                ? {
-                    ...g,
-                    status: 'allowed' as const,
-                    grantedDate: getTodayISO(),
-                    sharedSummary,
-                    sharedConsultationIds,
-                  }
-                : g
-            )
-          : [
-              {
-                id: uid('grant'),
-                patientId,
-                doctorId,
-                grantedDate: getTodayISO(),
-                sharedSummary,
-                sharedConsultationIds,
-                status: 'allowed' as const,
-              },
-              ...prev.accessGrants,
-            ];
-
-        // Also mark any pending request from this doctor as approved
-        const updatedRequests = prev.accessRequests.map((r) =>
-          r.patientId === patientId && r.doctorId === doctorId && r.status === 'pending'
-            ? { ...r, status: 'approved' as const }
-            : r
-        );
-
-        return {
-          ...prev,
-          accessGrants: updatedGrants,
-          accessRequests: updatedRequests,
-        };
-      });
+      await apiService.grantDoctorAccess(doctorId, sharedSummary, sharedConsultationIds);
+      await refreshData();
       pushToast('Doctor access permissions updated', 'success');
     },
-    [pushToast]
+    [refreshData, pushToast]
   );
 
   const revokeDoctorAccess = useCallback(
-    async (patientId: string, doctorId: string) => {
-      await apiService.simulateSave(null, 220);
-      setState((prev) => ({
-        ...prev,
-        accessGrants: prev.accessGrants.map((g) =>
-          g.patientId === patientId && g.doctorId === doctorId
-            ? { ...g, status: 'revoked' }
-            : g
-        ),
-      }));
+    async (_patientId: string, doctorId: string) => {
+      await apiService.revokeDoctorAccess(doctorId);
+      await refreshData();
       pushToast('Doctor access removed', 'info');
     },
-    [pushToast]
+    [refreshData, pushToast]
+  );
+
+  const bookAppointment = useCallback(
+    async (payload: BookAppointmentPayload): Promise<AppointmentItem> => {
+      const created = await apiService.bookAppointment(payload);
+      await refreshData();
+      pushToast('Appointment booked', 'success');
+      return created;
+    },
+    [refreshData, pushToast]
+  );
+
+  const updateAppointmentStatus = useCallback(
+    async (
+      appointmentId: string,
+      status: 'Scheduled' | 'Completed' | 'Cancelled'
+    ): Promise<AppointmentItem> => {
+      const updated = await apiService.updateAppointmentStatus(appointmentId, status);
+      await refreshData();
+      pushToast(`Appointment marked as ${status}`, 'info');
+      return updated;
+    },
+    [refreshData, pushToast]
   );
 
   const updateDoctorProfile = useCallback(
-    async (doctorId: string, patch: Partial<DoctorProfile>) => {
-      await apiService.simulateSave(patch, 260);
+    async (
+      doctorId: string,
+      patch: Partial<DoctorProfile> & { currentPassword?: string; newPassword?: string }
+    ) => {
+      const res = await apiService.updateDoctorProfile(doctorId, patch);
       setState((prev) => ({
         ...prev,
-        doctors: prev.doctors.map((d) => (d.id === doctorId ? { ...d, ...patch } : d)),
-        credentials: prev.credentials.map((c) =>
-          c.id === doctorId && patch.name ? { ...c, name: patch.name } : c
-        ),
+        doctors: prev.doctors.map((d) => (d.id === doctorId ? res.doctor : d)),
       }));
-      setSession((prev) =>
-        prev && prev.userId === doctorId && patch.name ? { ...prev, name: patch.name } : prev
-      );
+      setSession(res.session);
     },
     []
   );
 
   const sendAccessRequest = useCallback(
-    async (doctorId: string, patientIdRaw: string): Promise<AccessRequest> => {
-      await apiService.simulateSave(null, 280);
-      const patientId = patientIdRaw.trim().toUpperCase();
-      const patient = state.patients.find((p) => p.id.toUpperCase() === patientId);
-      const doctor = state.doctors.find((d) => d.id === doctorId);
-
-      if (!doctor) {
-        throw new Error('Active doctor profile not found.');
-      }
-
-      if (!patient) {
-        throw new Error(
-          `No patient found with ID "${patientId}". Try SL-IN-48219, SL-IN-64208, or SL-IN-72310.`
-        );
-      }
-
-      const alreadyApproved = state.accessGrants.some(
-        (g) => g.patientId === patient.id && g.doctorId === doctor.id && g.status === 'allowed'
-      );
-      if (alreadyApproved) {
-        throw new Error(`${patient.fullName} (${patient.id}) has already granted you access.`);
-      }
-
-      const alreadyPending = state.accessRequests.some(
-        (r) => r.patientId === patient.id && r.doctorId === doctor.id && r.status === 'pending'
-      );
-      if (alreadyPending) {
-        throw new Error(`An access request for ${patient.fullName} (${patient.id}) is already pending.`);
-      }
-
-      const newReq: AccessRequest = {
-        id: uid('req'),
-        patientId: patient.id,
-        patientName: patient.fullName,
-        doctorId: doctor.id,
-        doctorName: doctor.name,
-        doctorSpeciality: doctor.speciality,
-        clinic: doctor.clinic.split(',')[0] || doctor.clinic,
-        requestedOn: getTodayISO(),
-        status: 'pending',
-      };
-
-      setState((prev) => ({
-        ...prev,
-        accessRequests: [newReq, ...prev.accessRequests],
-      }));
-      pushToast(`Access request sent to ${patient.fullName}`, 'success');
-      return newReq;
+    async (_doctorId: string, patientIdRaw: string): Promise<AccessRequest> => {
+      const created = await apiService.sendAccessRequest(patientIdRaw);
+      await refreshData();
+      pushToast(`Access request sent to ${created.patientName}`, 'success');
+      return created;
     },
-    [state.patients, state.doctors, state.accessGrants, pushToast]
+    [refreshData, pushToast]
   );
 
   const logAccessHistory = useCallback(
-    (patientId: string, doctorId: string, recordViewed: string) => {
-      setState((prev) => {
-        const doctor = prev.doctors.find((d) => d.id === doctorId);
-        if (!doctor) return prev;
-        const entry: AccessHistoryEntry = {
-          id: uid('ah'),
-          patientId,
-          doctorId: doctor.id,
-          doctorName: doctor.name,
-          doctorSpeciality: doctor.speciality,
-          recordViewed,
-          viewedAt: formatTimestampNow(),
-        };
-        // Avoid duplicating the exact same log entry within the same minute
-        const top = prev.accessHistory[0];
-        if (
-          top &&
-          top.patientId === entry.patientId &&
-          top.doctorId === entry.doctorId &&
-          top.recordViewed === entry.recordViewed &&
-          top.viewedAt === entry.viewedAt
-        ) {
-          return prev;
-        }
-        return {
-          ...prev,
-          accessHistory: [entry, ...prev.accessHistory],
-        };
+    (patientId: string, _doctorId: string, recordViewed: string) => {
+      apiService.logAccessHistory(patientId, recordViewed).catch(() => {
+        // Ignore non-blocking audit log failures
       });
     },
     []
@@ -541,54 +345,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       record: Omit<ConsultationRecord, 'id'>,
       updateFollowUp?: { date: string; instructions: string }
     ): Promise<ConsultationRecord> => {
-      const created: ConsultationRecord = { ...record, id: uid('cons') };
-      await apiService.simulateSave(created, 350);
-      setState((prev) => {
-        const newTreatments: TreatmentRecord[] = record.medicines
-          .filter((m) => m.name.trim())
-          .map((m) => ({
-            id: uid('tx'),
-            patientId: record.patientId,
-            title: `${m.name} ${m.dosage} (${m.mealTiming.toLowerCase()})`.trim(),
-            provider: record.doctorName,
-            period: `Started ${formatDate(record.date)}`,
-            category: 'medication' as const,
-            status: 'current' as const,
-          }));
-
-        return {
-          ...prev,
-          consultations: [created, ...prev.consultations],
-          treatments: [...newTreatments, ...prev.treatments],
-          patients: prev.patients.map((p) => {
-            if (p.id !== record.patientId) return p;
-            return {
-              ...p,
-              lastVisitDate: record.date >= p.lastVisitDate ? record.date : p.lastVisitDate,
-              nextFollowUpDate: updateFollowUp?.date || p.nextFollowUpDate,
-              nextFollowUpDoctor: updateFollowUp?.date ? record.doctorName : p.nextFollowUpDoctor,
-              nextFollowUpSpeciality: updateFollowUp?.date
-                ? record.doctorSpeciality
-                : p.nextFollowUpSpeciality,
-              nextFollowUpReason: updateFollowUp?.instructions || p.nextFollowUpReason,
-            };
-          }),
-          accessGrants: prev.accessGrants.map((g) =>
-            g.patientId === record.patientId && g.doctorId === record.doctorId
-              ? {
-                  ...g,
-                  sharedConsultationIds: Array.from(
-                    new Set([...g.sharedConsultationIds, created.id])
-                  ),
-                }
-              : g
-          ),
-        };
-      });
+      const payload = {
+        ...record,
+        followUpDate: updateFollowUp?.date ?? record.followUpDate,
+        followUpInstructions: updateFollowUp?.instructions ?? record.followUpInstructions,
+      };
+      const created = await apiService.saveConsultationByDoctor(payload);
+      await refreshData();
       pushToast('Consultation & prescription saved', 'success');
       return created;
     },
-    [pushToast]
+    [refreshData, pushToast]
+  );
+
+  const createFollowUp = useCallback(
+    async (payload: CreateFollowUpPayload): Promise<FollowUpRecord> => {
+      const created = await apiService.createFollowUp(payload);
+      await refreshData();
+      pushToast('Follow-up scheduled', 'success');
+      return created;
+    },
+    [refreshData, pushToast]
+  );
+
+  const updateFollowUpStatus = useCallback(
+    async (
+      followUpId: string,
+      status: 'Upcoming' | 'Completed' | 'Cancelled'
+    ): Promise<FollowUpRecord> => {
+      const updated = await apiService.updateFollowUpStatus(followUpId, status);
+      await refreshData();
+      pushToast(`Follow-up marked as ${status}`, 'info');
+      return updated;
+    },
+    [refreshData, pushToast]
   );
 
   return (
@@ -596,25 +386,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         state,
         session,
+        authLoading,
         toasts,
         dismissToast,
         pushToast,
         login,
         register,
         logout,
-        resetDemo,
+        refreshData,
         updatePatientProfile,
         uploadConsultation,
         addTreatment,
+        updateTreatment,
         addSymptom,
         deleteSymptom,
         respondToAccessRequest,
         grantDoctorAccess,
         revokeDoctorAccess,
+        bookAppointment,
+        updateAppointmentStatus,
         updateDoctorProfile,
         sendAccessRequest,
         logAccessHistory,
         saveConsultationByDoctor,
+        createFollowUp,
+        updateFollowUpStatus,
       }}
     >
       {children}

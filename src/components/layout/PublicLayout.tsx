@@ -48,7 +48,7 @@ export function PublicLayout({ children, showFooter = false }: PublicLayoutProps
           >
             <Icon name="medical_information" size={24} className="text-light-primary" />
             <span className="font-headline text-title-lg text-light-on-surface">
-              SwasthyaLink
+              CareRecords
             </span>
           </Link>
 
@@ -138,7 +138,7 @@ export function PublicLayout({ children, showFooter = false }: PublicLayoutProps
         <footer className="bg-light-surface-container-lowest border-t border-light-outline-variant">
           <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-left">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              SwasthyaLink — Connected Medical Records Platform
+              CareRecords — Connected Medical Records Platform
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
               One patient. One connected medical history.
